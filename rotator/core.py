@@ -13,6 +13,7 @@ DEFAULTS = {
     'max_positions': 2, 'max_allocation': '0.50',
     'fee_rate': '0.008', 'slippage_rate': '0.001', 'max_spread': '0.005',
     'entry_return': '0.01', 'take_profit_return': '0.03',
+    'min_recent_return': '0', 'slowdown_margin': '0',
     'rotation_fraction': '0.25', 'volatility_ratio': '0.80',
     'cooldown_seconds': 14400, 'daily_loss_usd': '1',
     'max_drawdown_fraction': '0.10', 'poll_seconds': 300, 'settings_version': 2,
@@ -53,6 +54,11 @@ def validate(c):
         value = D(str(c[key]))
         if not value.is_finite() or not 0 < value < 1:
             raise ValueError(f'{key} must be between 0 and 1')
+        c[key] = str(value)
+    for key in ('min_recent_return', 'slowdown_margin'):
+        value = D(str(c[key]))
+        if not value.is_finite() or not -1 < value < 1 or (key == 'slowdown_margin' and value < 0):
+            raise ValueError(f'{key} is outside its supported range')
         c[key] = str(value)
     if D(c['cash_reserve_usd']) >= D(c['initial_usd']):
         raise ValueError('Reserve must be below initial balance')
@@ -156,87 +162,26 @@ def fill(state, s, side, desired_quantity, c):
 
 
 def step(state, snapshots, config, now):
-    """One evaluation; caller commits the state and journal together."""
-    c = {**config, '_snapshots': snapshots}
-    for s in snapshots.values():
-        check_snapshot(s, now)
-    if set(snapshots) != set(c['symbols']):
-        raise ValueError('Incomplete watchlist; holding valuation must never be guessed')
-    if len({s.candles[-1][0] for s in snapshots.values()}) != 1:
-        raise ValueError('Markets are on different candle intervals; retry next cycle')
-    total = equity(state, snapshots)
-    state['equity'], state['valued_at'] = str(total), now
-    day = datetime.fromtimestamp(now, timezone.utc).date().isoformat()
-    if day != state['day']:
-        state.update(day=day, day_open=str(total), daily_halted=False)
-    state['high_water'] = str(max(total, D(state['high_water'])))
-    if D(state['day_open']) - total >= D(c['daily_loss_usd']):
-        state['daily_halted'] = True
-    if total <= D(state['high_water']) * (1 - D(c['max_drawdown_fraction'])):
-        state['halted'] = True
-    if state['halted'] or state['daily_halted']:
-        return [dict(kind='skip', reason='Loss limit reached; new orders halted (holdings remain exposed)')]
-    candle = next(iter(snapshots.values())).candles[-1][0]
-    if candle <= state['last_candle']:
-        return [dict(kind='skip', reason='This completed candle was already evaluated')]
-    state['last_candle'] = candle
-    if state['last_trade'] and now - state['last_trade'] < c['cooldown_seconds']:
-        return [dict(kind='skip', reason='Trade cooldown active')]
-    signals = {s: signal(v) for s, v in snapshots.items()}
-    eligible = [s for s, sig in signals.items()
-                if sig.change >= D(c['entry_return']) and sig.recent >= 0
-                and snapshots[s].spread <= D(c['max_spread'])]
-    # Take a quarter of a winner only if a quieter, non-declining destination exists.
-    for source in sorted(state['positions']):
-        sig = signals[source]
-        holding = state['positions'][source]
-        net_sale = D(holding['quantity']) * snapshots[source].bid * (1 - D(c['slippage_rate'])) * (1 - D(c['fee_rate']))
-        if net_sale <= D(holding['cost']):
-            continue
-        if sig.change < D(c['take_profit_return']) or sig.recent >= sig.previous:
-            continue
-        candidates = [s for s in eligible if s != source and
-                      signals[s].volatility < sig.volatility * float(c['volatility_ratio'])]
-        candidates.sort(key=lambda s: signals[s].volatility)
-        for target in candidates:
-            import copy
-            trial = copy.deepcopy(state)
-            try:
-                quantity = D(trial['positions'][source]['quantity']) * D(c['rotation_fraction'])
-                before = D(trial['cash'])
-                sold = fill(trial, snapshots[source], 'sell', quantity, c)
-                proceeds = D(trial['cash']) - before
-                buy_price = snapshots[target].ask * (1 + D(c['slippage_rate']))
-                bought = fill(trial, snapshots[target], 'buy', proceeds / (buy_price * (1 + D(c['fee_rate']))), c)
-                # Simulation commits both legs atomically; a live broker cannot assume this.
-                trial['last_trade'] = now
-                state.clear()
-                state.update(trial)
-                state['equity'] = str(equity(state, snapshots))
-                reason = f'Rotate configured slice {source} → {target}: gain, slowing momentum, lower volatility'
-                sold['reason'] = bought['reason'] = reason
-                return [sold, bought, dict(kind='decision', reason=reason)]
-            except ValueError as exc:
-                return [dict(kind='skip', reason=str(exc))]
-    # Seed at most two eligible positions; never add to existing holdings here.
-    if len(state['positions']) < c['max_positions']:
-        candidates = sorted((s for s in eligible if s not in state['positions']),
-                            key=lambda s: (-signals[s].change, s))
-        skips = []
-        for target in candidates:
-            s = snapshots[target]
-            price = s.ask * (1 + D(c['slippage_rate']))
-            budget = min(D(c['max_order_usd']),
-                         (D(state['cash']) - D(c['cash_reserve_usd'])) / (1 + D(c['fee_rate'])),
-                         total * D(c['max_allocation']) / (1 + D(c['fee_rate'])))
-            try:
-                event = fill(state, s, 'buy', budget / price, c)
-                state['last_trade'] = now
-                state['equity'] = str(equity(state, snapshots))
-                event['reason'] = 'Initial entry: positive four-hour trend and nonnegative last hour'
-                return [event, dict(kind='decision', reason=event['reason'])]
-            except ValueError as exc:
-                skips.append(str(exc))
-        if skips:
-            return [dict(kind='skip', reason='; '.join(skips))]
-    return [dict(kind='skip', reason='No qualifying rotation or initial entry')]
+    """Execute exactly the plan exposed by the evaluation panel."""
+    from .evaluation import evaluate
+    report = evaluate(state, snapshots, config, now)
+    updated = report['risk_state']
+    if report['chosen'] is not None:
+        plan = report['candidates'][report['chosen']]
+        updated = plan['state']
+        events = plan['events']
+    else:
+        best = report['best']
+        failures = [check['label'] + ': ' + check['actual'] for check in best['checks'] if not check['passed']]
+        reason = '; '.join(failures) or 'No qualifying rotation or initial entry'
+        if updated['halted'] or updated['daily_halted']:
+            reason = 'Loss limit reached; new orders halted (holdings remain exposed)'
+        elif report['candle'] <= state['last_candle']:
+            reason = 'This completed candle was already evaluated'
+        elif state['last_trade'] and now-state['last_trade'] < config['cooldown_seconds']:
+            reason = 'Trade cooldown active'
+        events = [dict(kind='skip',reason=reason)]
+    updated['last_candle'] = max(state['last_candle'], report['candle'])
+    state.clear()
+    state.update(updated)
+    return events

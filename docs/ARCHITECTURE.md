@@ -7,8 +7,8 @@
 - Use 49 completed five-minute candle closes to measure a four-hour return. Never use
   Kraken's unfinished last candle. Reject missing, stale, inconsistent or gapped data.
 - Initially buy the strongest eligible unheld coin: four-hour gain at least 1%,
-  nonnegative last-hour return, and spread no more than 0.5%.
-- Allow at most one entry or rotation every four hours; evaluate each completed
+  configurable minimum last-hour return (default 0%), and spread no more than 0.5%.
+- Allow at most one entry or rotation per configured cooldown (default four hours); evaluate each completed
   candle once, including decisions to skip. Settings are in `config.json`.
 - Rotate a configured 25% slice of a holding when its four-hour gain reaches 3%,
   its last-hour momentum is weaker than the preceding hour, and selling the holding
@@ -68,3 +68,23 @@ Mode, exchange, watchlist and initial capital are bound to the database to avoid
 silently reusing balances with incompatible settings. Use a separate database for a
 new experiment. Back up SQLite using its backup API, or stop the runner before copying
 the database (and retain any WAL files).
+
+## Shared evaluation and serialized orders
+
+`evaluation.evaluate` builds the candidate checks and a complete simulated fill plan
+without mutating its inputs. `core.step` executes exactly the first fully eligible
+plan returned by that evaluator. Initial buys and rotations use the same destination
+thresholds as the UI. Readiness measures gates passed, not an empirical probability.
+The GUI previews unsaved thresholds but adds a red applied-settings gate until saved.
+
+`storage.effective_config` overlays supported slider settings on the base JSON and
+validates them. The engine reloads these settings and current balances under the
+per-account `.trade.lock` before planning/committing. The long-lived `.lock` still
+prevents duplicate runners, while a separate short trade lock allows manual orders
+between automatic cycles. Pause is checked again in the SQLite commit transaction.
+
+Manual preview simulates a full fill on a copy. Manual execution fetches fresh data,
+re-reads current state/settings under the trade lock, checks risk and execution
+limits, and commits the fee, position/cost basis, cash and journal in one transaction.
+Manual orders do not require a trend signal or expired cooldown, but reset the
+automatic cooldown on success. They cannot access Kraken's private API.

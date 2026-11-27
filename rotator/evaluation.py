@@ -1,0 +1,160 @@
+"""One shared explanation and execution plan for every automatic decision."""
+import copy
+from datetime import datetime, timezone
+from .core import D, check_snapshot, equity, fill, signal
+
+
+def pct(value):
+    return f'{value*100:+.3f}%'
+
+
+def check(label, actual, required, passed, progress=None):
+    return dict(label=label, actual=actual, required=required, passed=bool(passed),
+                attainment=round(max(0,min(100,float(progress if progress is not None else (100 if passed else 0)))),1))
+
+
+def minimum(label,value,threshold,strict=False):
+    passed = value>threshold if strict else value>=threshold
+    progress = value/threshold*100 if threshold>0 and not passed else (100 if passed else 0)
+    return check(label,pct(value),('> ' if strict else '≥ ')+pct(threshold),passed,progress)
+
+
+def validate_market_data(snapshots,config,now):
+    if set(snapshots)!=set(config['symbols']):
+        raise ValueError('Incomplete watchlist; holding valuation must never be guessed')
+    for snapshot in snapshots.values():
+        check_snapshot(snapshot,now)
+    times={s.candles[-1][0] for s in snapshots.values()}
+    if len(times)!=1:
+        raise ValueError('Markets are on different candle intervals; retry next cycle')
+    return next(iter(times))
+
+
+def risk_state(state,snapshots,config,now):
+    updated=copy.deepcopy(state)
+    total=equity(updated,snapshots)
+    updated['equity'],updated['valued_at']=str(total),now
+    day=datetime.fromtimestamp(now,timezone.utc).date().isoformat()
+    if day!=updated['day']:
+        updated.update(day=day,day_open=str(total),daily_halted=False)
+    updated['high_water']=str(max(total,D(updated['high_water'])))
+    if D(updated['day_open'])-total>=D(config['daily_loss_usd']):
+        updated['daily_halted']=True
+    if total<=D(updated['high_water'])*(1-D(config['max_drawdown_fraction'])):
+        updated['halted']=True
+    return updated
+
+
+def common_checks(state,updated,candle,config,now,paused,running):
+    elapsed=now-state['last_trade'] if state['last_trade'] else config['cooldown_seconds']
+    return [
+        check('Automatic trader','Running' if running else 'Stopped','Running',running),
+        check('Pause state','Paused' if paused else 'Resumed','Resumed',not paused),
+        check('Market data','Fresh, aligned five-minute bars','Valid full watchlist',True),
+        check('Loss limits','Halted' if updated['halted'] or updated['daily_halted'] else 'Within limits',
+              'Within daily / drawdown limits',not updated['halted'] and not updated['daily_halted']),
+        check('New candle',str(candle),'Not previously evaluated',candle>state['last_candle']),
+        check('Cooldown',f'{max(0,elapsed)/60:.1f} min elapsed',f'≥ {config["cooldown_seconds"]/60:g} min',
+              elapsed>=config['cooldown_seconds'],elapsed/config['cooldown_seconds']*100),
+    ]
+
+
+def evaluate(state,snapshots,config,now,paused=False,running=True):
+    """Never mutate inputs. Readiness is criteria completion, not a probability."""
+    candle=validate_market_data(snapshots,config,now)
+    updated=risk_state(state,snapshots,config,now)
+    common=common_checks(state,updated,candle,config,now,paused,running)
+    c={**config,'_snapshots':snapshots}
+    signals={s:signal(value) for s,value in snapshots.items()}
+    candidates=[]
+
+    def target_checks(target):
+        sig=signals[target]
+        spread=snapshots[target].spread
+        max_spread=D(c['max_spread'])
+        return [minimum('Destination 4h gain',sig.change,D(c['entry_return'])),
+                minimum('Destination 1h gain',sig.recent,D(c['min_recent_return'])),
+                check('Destination spread',pct(spread),'≤ '+pct(max_spread),spread<=max_spread,
+                      100 if spread<=max_spread else max_spread/spread*100)]
+
+    def finish(label,checks,trial,events,error):
+        checks.append(check('Order / balance limits',error or 'Order simulation passed',
+                            'Minimums, size, liquidity, reserve, allocation',error is None))
+        ready=all(item['passed'] for item in checks)
+        candidates.append(dict(label=label,checks=checks,ready=ready,
+                               readiness=round(sum(item['passed'] for item in checks)/len(checks)*100),
+                               state=trial,events=events))
+
+    # Same deterministic priority for reporting and automatic execution.
+    for source in sorted(state['positions']):
+        source_sig=signals[source]
+        holding=state['positions'][source]
+        net=D(holding['quantity'])*snapshots[source].bid*(1-D(c['slippage_rate']))*(1-D(c['fee_rate']))
+        net_gain=net/D(holding['cost'])-1 if D(holding['cost'])>0 else D(0)
+        slowdown=source_sig.previous-source_sig.recent
+        targets=sorted((s for s in c['symbols'] if s!=source),key=lambda s:signals[s].volatility)
+        for target in targets:
+            threshold=float(c['volatility_ratio'])*source_sig.volatility
+            ratio=D(str(signals[target].volatility/source_sig.volatility)) if source_sig.volatility>0 else None
+            quiet=signals[target].volatility<threshold
+            checks=[
+                minimum('Source 4h gain',source_sig.change,D(c['take_profit_return'])),
+                minimum('Source net profit',net_gain,D(0),strict=True),
+                minimum('Momentum slowdown',slowdown,D(c['slowdown_margin']),strict=D(c['slowdown_margin'])==0),
+                check('Destination / source volatility',pct(ratio) if ratio is not None else 'Source volatility is zero',
+                      '< '+pct(D(c['volatility_ratio'])),quiet,
+                      100 if quiet else (D(c['volatility_ratio'])/ratio*100 if ratio else 0)),
+            ]+target_checks(target)+copy.deepcopy(common)
+            trial=copy.deepcopy(updated)
+            events=[]
+            error=None
+            try:
+                amount=D(holding['quantity'])*D(c['rotation_fraction'])
+                before=D(trial['cash'])
+                sold=fill(trial,snapshots[source],'sell',amount,c)
+                proceeds=D(trial['cash'])-before
+                buy_price=snapshots[target].ask*(1+D(c['slippage_rate']))
+                bought=fill(trial,snapshots[target],'buy',proceeds/(buy_price*(1+D(c['fee_rate']))),c)
+                reason=f'Automatic rotation {source} → {target}: all required checks passed'
+                sold['reason']=bought['reason']=reason
+                sold['origin']=bought['origin']='automatic'
+                events=[sold,bought,dict(kind='decision',reason=reason)]
+                trial['last_trade']=now
+                trial['equity']=str(equity(trial,snapshots))
+            except ValueError as exc:
+                error=str(exc)
+                trial=None
+            finish(f'{source} → {target}',checks,trial,events,error)
+
+    for target in sorted((s for s in c['symbols'] if s not in state['positions']),key=lambda s:(-signals[s].change,s)):
+        checks=target_checks(target)+copy.deepcopy(common)
+        trial=copy.deepcopy(updated)
+        error=None
+        events=[]
+        try:
+            price=snapshots[target].ask*(1+D(c['slippage_rate']))
+            budget=min(D(c['max_order_usd']),
+                       (D(trial['cash'])-D(c['cash_reserve_usd']))/(1+D(c['fee_rate'])),
+                       equity(trial,snapshots)*D(c['max_allocation'])/(1+D(c['fee_rate'])))
+            event=fill(trial,snapshots[target],'buy',budget/price,c)
+            event['reason']='Automatic initial entry: all required checks passed'
+            event['origin']='automatic'
+            trial['last_trade']=now
+            trial['equity']=str(equity(trial,snapshots))
+            events=[event,dict(kind='decision',reason=event['reason'])]
+        except ValueError as exc:
+            error=str(exc)
+            trial=None
+        finish(f'Buy {target}',checks,trial,events,error)
+    if not candidates:
+        finish('No available route',copy.deepcopy(common),None,[],'No destination coin available')
+    chosen=next((i for i,value in enumerate(candidates) if value['ready']),None)
+    best=candidates[chosen] if chosen is not None else max(candidates,key=lambda value:value['readiness'])
+    return dict(generated_at=now,candle=candle,candidates=candidates,chosen=chosen,best=best,risk_state=updated)
+
+
+def public_report(report):
+    """Only explanation fields cross into the UI; discard executable trial states."""
+    return dict(generated_at=report['generated_at'],candle=report['candle'],
+                chosen=report['chosen'],best_label=report['best']['label'],
+                candidates=[{k:value[k] for k in ('label','checks','ready','readiness')} for value in report['candidates']])

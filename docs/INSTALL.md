@@ -3,7 +3,7 @@
 ## Install with the mouse
 
 1. Open [GitHub Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-2. Download `cryptow_0.4.0_all.deb` from Assets (not the source archive).
+2. Download `cryptow_0.5.0_all.deb` from Assets (not the source archive).
 3. In Files, double-click the downloaded `.deb`. If it opens in Archive Manager,
    right-click it, select **Open With**, then **App Center**.
 4. Click **Install** and authenticate when Ubuntu requests it.
@@ -50,7 +50,7 @@ remove its source folder before deciding whether to migrate its journal.
 ## Optional terminal route
 
 ```bash
-sudo apt install ./cryptow_0.4.0_all.deb
+sudo apt install ./cryptow_0.5.0_all.deb
 cryptoW
 ```
 
@@ -67,3 +67,41 @@ by the Debian launcher for compatibility and switches back to your desktop accou
   run copy created root-owned files. The packaged launcher does not run the GUI as root.
 - **Installer refuses dependencies:** use Ubuntu 26.04, enable its normal package
   sources and install available system updates before trying again.
+
+## Evaluation and manual controls (0.5.0)
+
+Decision Evaluation is to the right of the derivative charts, above the trade feed.
+Click **Evaluate now** to fetch fresh five-minute bars and order books. Choose Best
+available or a specific buy/rotation route. Scroll its metric table for every required
+check, including cooldown, a new candle, pause/running status and account limits.
+Data expires after 60 seconds; the panel then requires a fresh evaluation.
+
+Readiness is the percentage of required checks that pass, not a probability of a
+trade or profit. The Met column is capped threshold attainment: for example a
+0.5% gain toward a 1% minimum is 50% attained and stays red. Signed/zero-threshold
+and nonnumeric checks use pass/fail attainment. N/A sliders do not apply to the
+currently selected route; SIZE changes the proposed slice rather than a trigger.
+
+Move the sliders, then click **Apply thresholds**. Unsaved slider values preview
+the checks but cannot turn the applied-settings gate green. Applied values are saved
+in the portfolio's SQLite settings table and loaded by the running automatic trader
+at its next evaluation, without a restart. The default cooldown is 240 minutes;
+the GUI allows 5–240 minutes. Exchange minimums and risk limits remain enforced.
+
+When every required check passes, the route can execute at the next scheduled
+five-minute evaluation, after fresh data and balances are checked again. Evaluation
+itself never places a trade. A higher-priority eligible route is identified if you
+select another route. A stopped or paused automatic trader is shown as blocked.
+
+Manual Paper Trade offers a coin, buy/sell side, USD order value, Preview, and
+Place paper order. The entered USD value excludes fees; the preview shows the
+rounded coin quantity, fee and resulting cash. Placing an order fetches and checks
+fresh data again, so it may differ from the preview. Manual orders bypass trend
+rules and cooldown but respect pause, loss limits, balances, reserve, allocation,
+position count, max order size, spread, liquidity, quantity precision and minimums.
+A manual fill restarts the automatic cooldown and appears with Source = manual in
+the same feed. No part of this release can place a real exchange order.
+
+The entire dashboard has a scrollbar for smaller screens. Individual trade and
+metric tables have their own scrollbars. Saved thresholds and trades survive an
+update; the original JSON file remains the base configuration beneath saved sliders.

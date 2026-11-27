@@ -13,45 +13,7 @@ from .core import DEFAULTS, initial_state, step, validate, upgrade_settings
 from .exchange import Kraken, Market, Snapshot, D
 
 
-def connect(path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path, timeout=10)
-    db.execute('PRAGMA journal_mode=WAL')
-    db.execute('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)')
-    db.execute('CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, time REAL NOT NULL, value TEXT NOT NULL)')
-    db.execute('CREATE TABLE IF NOT EXISTS flags (id INTEGER PRIMARY KEY CHECK(id=1), paused INTEGER NOT NULL)')
-    db.execute('INSERT OR IGNORE INTO flags VALUES (1,0)')
-    db.commit()
-    return db
-
-
-def load(db, config):
-    row = db.execute('SELECT value FROM state WHERE id=1').fetchone()
-    identity = {k: config[k] for k in ('mode', 'exchange', 'symbols', 'initial_usd')}
-    if row:
-        state = json.loads(row[0])
-        if state['identity'] != identity:
-            raise ValueError('Account identity/budget changed. Use a separate --db file for a new experiment')
-        return state
-    state = initial_state(config)
-    state['identity'] = identity
-    with db:
-        db.execute('INSERT INTO state VALUES (1,?)', (json.dumps(state),))
-    return state
-
-
-def commit(db, state, events):
-    # Serialize with pause/resume. A pause issued during data fetching takes priority.
-    with db:
-        db.execute('BEGIN IMMEDIATE')
-        paused = db.execute('SELECT paused FROM flags WHERE id=1').fetchone()[0]
-        if paused:
-            events = [dict(kind='skip', reason='Paused; no simulated orders committed')]
-        else:
-            db.execute('UPDATE state SET value=? WHERE id=1', (json.dumps(state),))
-        db.executemany('INSERT INTO events(time,value) VALUES (?,?)',
-                       [(time.time(), json.dumps(e)) for e in events])
-    return events
+from .storage import connect, load, commit, effective_config
 
 
 def demo_snapshots(now):
@@ -119,6 +81,7 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise RuntimeError('Another runner already owns this database') from None
+            base_config = dict(config)
             state = load(db, config)
             exchange = Kraken()
             stopping = False
@@ -135,11 +98,14 @@ def main():
                     else:
                         markets = exchange.markets(config['symbols'])
                         snapshots = {s: exchange.snapshot(m) for s, m in markets.items()}
-                        trial = copy.deepcopy(state)
-                        events = step(trial, snapshots, config, time.time())
-                        events = commit(db, trial, events)
-                        # Read committed state; pause may have prevented this trial.
-                        state = load(db, config)
+                        from .operations import trade_lock
+                        with trade_lock(args.db):
+                            config = effective_config(db, base_config)
+                            state = load(db, config)
+                            trial = copy.deepcopy(state)
+                            events = step(trial, snapshots, config, time.time())
+                            events = commit(db, trial, events)
+                            state = load(db, config)
                         print(json.dumps(dict(events=events, equity=state['equity'], cash=state['cash'])), flush=True)
                 except Exception as exc:
                     with db:

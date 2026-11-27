@@ -12,7 +12,7 @@ real orders, or withdraw money.** No API keys or deposits are needed.
 ## Install without a terminal
 
 1. Open [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-2. Download **cryptow_0.4.0_all.deb**.
+2. Download **cryptow_0.5.0_all.deb**.
 3. Open the downloaded file with **App Center**, click **Install**, and authenticate.
 4. Search for **cryptoW** in Ubuntu's Applications overview and click its icon.
 
@@ -39,6 +39,30 @@ five coins roughly every 1.1 seconds plus network latency. Historical chart poin
 are five-minute closes, extended with observed live ticks; they are not a historical
 one-second archive. Chart-history refreshes can delay an individual ticker update.
 Stale quotes are identified, and stale held-coin valuations become unavailable.
+
+## Evaluate decisions, tune thresholds, and trade manually
+
+The new panel to the right of the derivative charts provides **Evaluate now**, a
+route selector, actual/required metric values, capped threshold-attainment percentages,
+and red/green checks. Overall readiness is the fraction of checks passing, **not a
+probability of a trade or profit**. Expired data, a stopped/paused trader, cooldown,
+a previously evaluated candle, and account limits all prevent an all-green route.
+
+Sliders control destination four-hour and one-hour gains, source gain, momentum
+slowdown, the volatility ratio, maximum spread, rotation slice, and cooldown in
+minutes. Adjusting sliders previews the checks; **Apply thresholds** saves them to
+the account database. The running trader uses the same evaluator and saved settings
+on its next five-minute cycle. It selects the first fully eligible route; changing
+sliders or clicking Evaluate does not force an extra trade between scheduled cycles.
+
+Manual Paper Trade supports buy/sell orders by USD value, a no-change preview, and
+an explicit Place paper order button. Fees are additional to the entered value.
+Manual fills share the balances and journal with automatic fills and are identified
+in the Source column. Trend filters and cooldown are bypassed for manual orders;
+execution and account limits, pause and loss halts remain enforced. Concurrent GUI
+and automatic writes are serialized to prevent stale balances or duplicate spending.
+
+See [the control details and percentage definitions](docs/INSTALL.md#evaluation-and-manual-controls-050).
 
 ## Derivative charts
 
@@ -132,7 +156,11 @@ rotator/dashboard.py    Chart window and portfolio presentation helpers
 rotator/derivatives.py  Sampled derivatives and their OHLC aggregation
 rotator/candle_chart.py Signed derivative candlestick rendering
 rotator/desktop.py      Per-user configuration/data paths for installed apps
-rotator/__main__.py     CLI, journal, runner and single-writer lock
+rotator/__main__.py     CLI and automatic runner
+rotator/evaluation.py   Shared candidate plans and metric explanations
+rotator/control_panel.py Evaluation, threshold sliders and manual order UI
+rotator/operations.py   Serialized manual paper orders and trade locks
+rotator/storage.py      SQLite account, journal and saved settings
 packaging/linux/       Desktop entry, icon, AppStream metadata and launcher
 scripts/build_deb.py    Debian installer builder (no root required)
 snap/                  Snap Store candidate recipe and desktop assets

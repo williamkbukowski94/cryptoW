@@ -1,0 +1,68 @@
+"""Serialized paper-account writes shared by GUI and automatic runner."""
+from contextlib import contextmanager
+import copy
+import fcntl
+import time
+from .core import D, fill, equity
+from .evaluation import risk_state, validate_market_data
+from .exchange import Kraken
+from .storage import connect, load, commit, effective_config
+
+
+@contextmanager
+def trade_lock(path, blocking=True):
+    with open(str(path)+'.trade.lock','a') as handle:
+        try:
+            fcntl.flock(handle,fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+        except BlockingIOError:
+            raise RuntimeError('Account is updating; please try again') from None
+        try:
+            yield
+        finally:
+            fcntl.flock(handle,fcntl.LOCK_UN)
+
+
+def fetch_snapshots(base):
+    exchange=Kraken()
+    markets=exchange.markets(base['symbols'])
+    return {symbol:exchange.snapshot(market) for symbol,market in markets.items()}
+
+
+def manual_order(path,base,symbol,side,notional,execute=False,snapshots=None,now=None):
+    """Manual paper orders bypass signals/cooldown, never execution or risk limits."""
+    try:
+        amount=D(str(notional))
+    except ArithmeticError:
+        raise ValueError('Enter a finite positive USD order value') from None
+    if not amount.is_finite() or amount<=0:
+        raise ValueError('Enter a finite positive USD order value')
+    if side not in ('buy','sell') or symbol not in base['symbols']:
+        raise ValueError('Invalid coin or order side')
+    snapshots=fetch_snapshots(base) if snapshots is None else snapshots
+    db=connect(path)
+    try:
+        with trade_lock(path):
+            now=time.time() if now is None else now
+            config=effective_config(db,base)
+            validate_market_data(snapshots,config,now)
+            state=load(db,config)
+            if db.execute('SELECT paused FROM flags WHERE id=1').fetchone()[0]:
+                raise ValueError('Trading is paused; resume before a manual paper order')
+            trial=risk_state(state,snapshots,config,now)
+            if trial['halted'] or trial['daily_halted']:
+                raise ValueError('Loss limit active; manual orders are halted too')
+            if side=='sell' and symbol not in trial['positions']:
+                raise ValueError('This paper account does not hold that coin')
+            snapshot=snapshots[symbol]
+            price=snapshot.ask*(1+D(config['slippage_rate'])) if side=='buy' else snapshot.bid*(1-D(config['slippage_rate']))
+            event=fill(trial,snapshot,side,amount/price,{**config,'_snapshots':snapshots})
+            event.update(origin='manual',reason=f'Manual paper {side}: user requested ${amount} order value; fees additional')
+            trial['last_trade']=now
+            trial['equity']=str(equity(trial,snapshots))
+            if execute:
+                events=commit(db,trial,[event])
+                if events[0]['kind']!='paper_fill':
+                    raise ValueError(events[0]['reason'])
+            return dict(executed=execute,event=event,equity=trial['equity'])
+    finally:
+        db.close()

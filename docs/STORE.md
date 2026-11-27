@@ -38,7 +38,7 @@ snapcraft
 After extracting the artifact, a developer can sideload the candidate for testing:
 
 ```bash
-sudo snap install --dangerous ./cryptow_0.4.0_amd64.snap
+sudo snap install --dangerous ./cryptow_0.5.0_amd64.snap
 ```
 
 Verify in a real Ubuntu desktop session:
@@ -63,7 +63,7 @@ Authenticate on the publisher's own machine; start with edge:
 ```bash
 snapcraft login
 snapcraft register cryptow
-snapcraft upload --release=edge ./cryptow_0.4.0_amd64.snap
+snapcraft upload --release=edge ./cryptow_0.5.0_amd64.snap
 ```
 
 Set store description, icon, category (Finance), screenshots and support URL in the

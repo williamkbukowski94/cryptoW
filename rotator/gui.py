@@ -15,6 +15,8 @@ from .core import initial_state
 from .exchange import Kraken
 from .derivatives import derivatives, candles
 from .candle_chart import DerivativeChart
+from .control_panel import Controls
+from .storage import effective_config
 from .dashboard import money, price, quantity, timestamp, visible_series, portfolio_view
 
 BG = '#0b111b'
@@ -138,7 +140,8 @@ class CoinChart(tk.Canvas):
 class Dashboard:
     def __init__(self, root, db, db_path, config, config_path=None):
         self.root, self.db, self.db_path = root, db, db_path
-        self.config, self.config_path = config, config_path
+        self.base_config = dict(config)
+        self.config, self.config_path = effective_config(db,config), config_path
         self.stop = threading.Event()
         self.messages = queue.Queue()
         self.history = {s: [] for s in config['symbols']}
@@ -148,10 +151,27 @@ class Dashboard:
         self.last_error = ''
         self.last_feed = None
         root.title('cryptoW · Kraken Paper Trading')
-        root.geometry('1280x1040')
-        root.minsize(1080,960)
+        root.geometry('1480x1040')
+        root.minsize(1200,900)
         root.configure(bg=BG)
         self.styles()
+        self.page = tk.Canvas(root,bg=BG,highlightthickness=0)
+        page_scroll = ttk.Scrollbar(root,orient='vertical',command=self.page.yview)
+        self.page.configure(yscrollcommand=page_scroll.set)
+        page_scroll.pack(side='right',fill='y')
+        self.page.pack(side='left',fill='both',expand=True)
+        self.content = tk.Frame(self.page,bg=BG)
+        self.page_window = self.page.create_window((0,0),window=self.content,anchor='nw')
+        self.content.bind('<Configure>',lambda event:self.page.configure(scrollregion=self.page.bbox('all')))
+        self.page.bind('<Configure>',lambda event:self.page.itemconfigure(self.page_window,width=event.width))
+        def wheel(event):
+            if isinstance(event.widget,(ttk.Treeview,tk.Scale)):
+                return
+            delta = -1 if getattr(event,'num',None)==4 else 1 if getattr(event,'num',None)==5 else (-1 if event.delta>0 else 1)
+            self.page.yview_scroll(delta*2,'units')
+        root.bind('<MouseWheel>',wheel)
+        root.bind('<Button-4>',wheel)
+        root.bind('<Button-5>',wheel)
         self.build()
         root.protocol('WM_DELETE_WINDOW',self.close)
         self.worker = threading.Thread(target=market_worker,args=(config['symbols'],self.messages,self.stop),daemon=True)
@@ -166,6 +186,9 @@ class Dashboard:
         style.configure('Trade.Treeview.Heading',background=PANEL,foreground=MUTED,
                         borderwidth=0,font=('DejaVu Sans',9,'bold'),padding=(8,10))
         style.map('Trade.Treeview',background=[('selected','#243e5a')],foreground=[('selected',TEXT)])
+        style.configure('Check.Treeview',background=INSET,foreground=TEXT,fieldbackground=INSET,borderwidth=0,rowheight=25,font=('DejaVu Sans',8))
+        style.configure('Check.Treeview.Heading',background=PANEL,foreground=MUTED,borderwidth=0,font=('DejaVu Sans',8,'bold'),padding=(5,7))
+        style.map('Check.Treeview',background=[('selected','#243e5a')],foreground=[('selected',TEXT)])
         style.configure('Vertical.TScrollbar',background=BORDER,troughcolor=INSET,borderwidth=0,arrowcolor=MUTED)
 
     def label(self,parent,text,fg=TEXT,size=10,bold=False,**kw):
@@ -180,7 +203,7 @@ class Dashboard:
         return tk.Frame(parent,bg=PANEL,highlightbackground=BORDER,highlightthickness=1)
 
     def build(self):
-        header = tk.Frame(self.root,bg=BG)
+        header = tk.Frame(self.content,bg=BG)
         header.pack(fill='x',padx=24,pady=(20,16))
         title = tk.Frame(header,bg=BG)
         title.pack(side='left')
@@ -190,7 +213,7 @@ class Dashboard:
         self.pause_button.pack(side='right',padx=(10,0))
         self.start_button = self.button(header,'Start paper trader',self.start_runner,True)
         self.start_button.pack(side='right')
-        top = tk.Frame(self.root,bg=BG)
+        top = tk.Frame(self.content,bg=BG)
         top.pack(fill='x',padx=24)
         top.columnconfigure(0,weight=3)
         top.columnconfigure(1,weight=1,minsize=305)
@@ -230,8 +253,14 @@ class Dashboard:
             value = self.label(row,'—',size=10,bold=True)
             value.pack(side='right')
             self.metrics[key] = value
-        derivative_panel = self.panel(self.root)
-        derivative_panel.pack(fill='x',padx=24,pady=(14,0))
+        middle = tk.Frame(self.content,bg=BG)
+        middle.pack(fill='x',padx=24,pady=(14,0))
+        middle.columnconfigure(0,weight=3)
+        middle.columnconfigure(1,weight=2,minsize=550)
+        left = tk.Frame(middle,bg=BG)
+        left.grid(row=0,column=0,sticky='nsew',padx=(0,14))
+        derivative_panel = self.panel(left)
+        derivative_panel.pack(fill='x')
         heading = tk.Frame(derivative_panel,bg=PANEL)
         heading.pack(fill='x',padx=16,pady=(10,4))
         self.label(heading,'PRICE DERIVATIVES',size=10,bold=True).pack(side='left')
@@ -254,7 +283,12 @@ class Dashboard:
             chart = DerivativeChart(frame,units)
             chart.pack(fill='x',pady=(0,5))
             self.derivative_charts.append(chart)
-        feed = self.panel(self.root)
+        manual_panel = self.panel(left)
+        manual_panel.pack(fill='x',pady=(14,0))
+        control_panel = self.panel(middle)
+        control_panel.grid(row=0,column=1,sticky='nsew')
+        self.controls = Controls(self,control_panel,manual_panel)
+        feed = self.panel(self.content)
         feed.pack(fill='both',expand=True,padx=24,pady=(16,0))
         feed_header = tk.Frame(feed,bg=PANEL)
         feed_header.pack(fill='x',padx=16,pady=12)
@@ -263,9 +297,9 @@ class Dashboard:
         self.feed_count.pack(side='right')
         body = tk.Frame(feed,bg=INSET)
         body.pack(fill='both',expand=True)
-        columns = ('time','side','coin','quantity','price','notional','fee','realized','cash')
+        columns = ('time','side','coin','quantity','price','notional','fee','realized','cash','origin')
         self.tree = ttk.Treeview(body,columns=columns,show='headings',style='Trade.Treeview',selectmode='browse',height=4)
-        labels = ('Time (ET)','Trade','Coin','Quantity','Fill price','Trade value','Fee','Realized P/L','USD after')
+        labels = ('Time (ET)','Trade','Coin','Quantity','Fill price','Trade value','Fee','Realized P/L','USD after','Source')
         for name,label in zip(columns,labels):
             self.tree.heading(name,text=label)
             self.tree.column(name,width=145 if name=='time' else 95,minwidth=65,anchor='e' if name not in ('time','side','coin') else 'w')
@@ -279,7 +313,7 @@ class Dashboard:
         scrollbar.pack(side='right',fill='y')
         self.detail = self.label(feed,'No trades yet. Start the paper trader; qualifying fills will appear here.',fg=MUTED,size=9,anchor='w',wraplength=1100,justify='left')
         self.detail.pack(fill='x',padx=16,pady=12,side='bottom',before=body)
-        footer = tk.Frame(self.root,bg=BG)
+        footer = tk.Frame(self.content,bg=BG)
         footer.pack(fill='x',padx=24,pady=12,side='bottom',before=feed)
         self.runner_status = self.label(footer,'Paper trader stopped',fg=MUTED,size=8)
         self.runner_status.pack(side='left')
@@ -319,6 +353,7 @@ class Dashboard:
             self.detail.config(text=event.get('reason','Earlier journal entry: no decision explanation recorded.'))
 
     def refresh_account(self):
+        self.config = effective_config(self.db,self.base_config)
         row = self.db.execute('SELECT value FROM state WHERE id=1').fetchone()
         state = json.loads(row[0]) if row else initial_state(self.config)
         paused = bool(self.db.execute('SELECT paused FROM flags WHERE id=1').fetchone()[0])
@@ -344,6 +379,7 @@ class Dashboard:
             if reason:
                 status += '   ·   '+reason[:125]
         self.runner_status.config(text=status,fg=RED if halted else MUTED)
+        self.controls.refresh(state,paused,active)
         records = self.db.execute("SELECT id,time,value FROM events WHERE json_extract(value,'$.kind')='paper_fill' ORDER BY id DESC LIMIT 200").fetchall()
         signature = tuple(r[0] for r in records)
         if signature != self.last_feed:
@@ -359,7 +395,7 @@ class Dashboard:
                 self.tree.insert('', 'end',iid=identity,tags=(event['side'],),values=(
                     timestamp(stamp),event['side'].upper(),event['symbol'].split('/')[0],quantity(event['quantity']),
                     price(event['price']),money(event['notional']),money(event['fee']),
-                    money(event.get('realized_pnl')),money(event.get('cash_after'))))
+                    money(event.get('realized_pnl')),money(event.get('cash_after')),event.get('origin','earlier')))
             if prior_id in self.trade_records:
                 self.tree.selection_set(prior_id)
             # Follow newest trades when at top; preserve scroll while inspecting older fills.
@@ -380,6 +416,8 @@ class Dashboard:
             if kind == 'history':
                 symbol,points = value
                 self.history[symbol] = points
+            elif kind in ('evaluation_result','manual_result'):
+                self.controls.result(kind,value)
             elif kind == 'quotes':
                 self.quotes.update(value)
                 for symbol,quote in value.items():

@@ -80,6 +80,24 @@ class WindowTests(unittest.TestCase):
                 app.render_derivatives()
                 self.assertEqual(app.derivative_charts[0].bars[-1].close,D('.4'))
                 self.assertEqual(app.derivative_charts[1].bars[-1].close,D(0))
+                from rotator.__main__ import demo_snapshots
+                from rotator.storage import effective_config
+                from rotator.operations import manual_order
+                current=time.time()
+                snapshots=demo_snapshots(current)
+                app.controls.snapshots=snapshots
+                app.controls.slider_vars['entry_return'].set(15)
+                app.controls.changed('entry_return')
+                self.assertTrue(app.controls.dirty)
+                app.controls.apply()
+                self.assertFalse(app.controls.dirty)
+                self.assertEqual(D(effective_config(db,DEFAULTS)['entry_return']),D('.15'))
+                result=manual_order(Path(tmp)/'paper.db',DEFAULTS,'BTC/USD','buy','2',execute=True,snapshots=snapshots,now=current)
+                app.controls.result('manual_result',result)
+                app.refresh_account()
+                newest=app.tree.get_children()[0]
+                self.assertEqual(app.tree.item(newest)['values'][-1],'manual')
+                self.assertIn('FILLED (paper)',app.controls.manual_status['text'])
                 app.toggle_pause()
                 self.assertEqual(db.execute('SELECT paused FROM flags').fetchone()[0],1)
                 self.assertEqual(app.pause_button['text'],'Resume trading')
