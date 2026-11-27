@@ -12,7 +12,7 @@ real orders, or withdraw money.** No API keys or deposits are needed.
 ## Install without a terminal
 
 1. Open [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-2. Download **cryptow_0.7.0_all.deb**.
+2. Download **cryptow_0.8.0_all.deb**.
 3. Open the downloaded file with **App Center**, click **Install**, and authenticate.
 4. Search for **cryptoW** in Ubuntu's Applications overview and click its icon.
 
@@ -198,7 +198,7 @@ application-code license.
 API references: [Kraken developer documentation](https://docs.kraken.com/),
 [Kraken fee schedule](https://www.kraken.com/pro/fees).
 
-## Version 0.7.0 execution fixes
+## Version 0.8.0 execution fixes
 
 The runner waits 10 seconds after each completed cycle, plus fetch latency, avoiding
 premature duplicate checks. The evaluation summary lists blockers directly.
@@ -213,3 +213,19 @@ The app cannot verify your account fee tier. Reports include these assumptions a
 a round-trip break-even price-rise estimate excluding spread and profit target.
 Historical paid fees remain in your holdings' cost basis. Start the paper trader
 after reopening the app; evaluation alone does not start trading.
+
+## Profit-scenario time horizon
+
+Use **Profit scenario horizon (seconds)** to choose 1 second through 24 hours.
+Type an exact number in the adjacent box (60 = minute, 3600 = hour, 86400 = day),
+then Apply thresholds. The one-hour default preserves the previous scenario.
+
+New-entry scenarios scale nonnegative last-hour return linearly by the selected
+seconds divided by 3600, then deduct modeled round-trip costs. This changes entry
+eligibility, not the profit target. Reports include assumed movement, required
+price rise and resulting profit. Longer horizons can make more entries eligible,
+but linear extrapolation is not a forecast and becomes less credible farther out.
+Existing rotations still require actual sold-portion profit. Horizon is not a
+holding deadline or forced-exit timer. Checks remain about every 10 seconds using
+five-minute trend samples, so a one-second selection cannot capture one-second
+opportunities.

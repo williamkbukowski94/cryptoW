@@ -28,5 +28,6 @@
   "min_recent_return": "0",
   "slowdown_margin": "0",
   "target_profit_usd": "0.01",
-  "resize_minimum_orders": true
+  "resize_minimum_orders": true,
+  "profit_horizon_seconds": 3600
 }

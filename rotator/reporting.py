@@ -22,7 +22,7 @@ def build_report(db, base, snapshots, now, *, running=None, pending_settings=Non
         diagnostics['selected_automatic_route']=evaluated['candidates'][evaluated['chosen']]['label'] if evaluated['chosen'] is not None else None
         for candidate in diagnostics['candidates']:
             candidate['route_type']='new_entry' if candidate['label'].startswith('Buy ') else 'rotation'
-            candidate['profit_meaning']=('Hypothetical new-position round-trip net gain if the last hour return repeats; not current holding profit.'
+            candidate['profit_meaning']=('Hypothetical new-position round-trip net gain under the selected time-horizon scenario; not current holding profit.'
                 if candidate['route_type']=='new_entry' else 'Actual simulated sold-portion gain after allocated entry cost, exit costs and destination purchase fee.')
             candidate['failed_checks']=[item for item in candidate['checks'] if not item['passed']]
             candidate['has_execution_priority']=candidate['label']==diagnostics['selected_automatic_route']
@@ -66,7 +66,7 @@ def build_report(db, base, snapshots, now, *, running=None, pending_settings=Non
             realized_pnl='Sold portions only, after allocated entry cost and exit fee.',
             unrealized_pnl='Current bid value less remaining fee-inclusive cost basis; excludes future exit fee/slippage.',
             evaluation='Current evaluation is a read-only reproduction at export time, not a committed decision. Runner events describe prior actual cycles. Unknown runner status blocks readiness conservatively.',
-            target='Minimum net USD gain on each sold portion. Entry scenario assumes the previous hour return repeats, not a forecast.',
+            target='Minimum net USD gain on each sold portion. Entry scenario scales nonnegative previous-hour return linearly by profit_horizon_seconds / 3600; not a forecast. Horizon does not change execution cadence or force an exit.',
             attribution='Current equity is account-wide. Historical fills cannot each be assigned the total subsequent account change.'),
         runtime=dict(runner_status='running' if running is True else ('stopped' if running is False else 'unknown; export caller did not supply runner state'),
             paused=paused,last_trade=state['last_trade'],last_evaluation=state.get('last_evaluation'),

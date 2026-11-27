@@ -23,6 +23,7 @@ BLUE='#7ba9ff'
 SLIDERS=(
     ('fee_rate','Assumed exchange fee per side',.01,1,.01),
     ('slippage_rate','Assumed slippage per side',.01,1,.01),
+    ('profit_horizon_seconds','Profit scenario horizon (seconds)',1,86400,1),
     ('target_profit_usd','Minimum net profit (USD)',.01,1,.01),
     ('entry_return','Buy: minimum 4-hour rise',.1,15,.1),
     ('min_recent_return','Buy: minimum 1-hour rise',-5,5,.1),
@@ -34,9 +35,10 @@ SLIDERS=(
     ('cooldown_seconds','Minimum time between trades (s)',10,14400,10),
 )
 HELP={
+ 'profit_horizon_seconds':'Hypothetical time allowed to earn the target: 1 second to 24 hours. The last-hour percentage rise is scaled linearly by this duration, then fees, spread and slippage are deducted. Longer durations can allow more entries, but this is not a forecast. Trend data is five-minute; checks target 10 seconds. Does not force an exit or guarantee profit by a deadline. Type exact seconds in the box (3600 = 1 hour; 86400 = 24 hours).',
  'fee_rate':'Simulation fee charged on each buy and sell, in percent. Enter your verified Kraken spot/API taker fee tier; this app cannot read your account fees. Do not lower it merely to make trades pass.',
  'slippage_rate':'Extra adverse price movement assumed on each buy and sell, in percent, in addition to the observed spread and exchange fee. This is an estimate, not a measured fill.',
- 'target_profit_usd':'USD profit required on the portion sold, after its allocated purchase cost and selling costs, plus the new purchase fee when rotating. Higher means fewer qualifying sales. New buys use a hypothetical repeat of the last hour gain to check costs; this is not a prediction.',
+ 'target_profit_usd':'USD profit required on the portion sold, after its allocated purchase cost and selling costs, plus the new purchase fee when rotating. Higher means fewer qualifying sales. New buys scale the last-hour gain over the chosen horizon to check costs; this is not a prediction.',
  'entry_return':'New coin price change over four hours. Raising this requires a stronger sustained rise before buying.',
  'min_recent_return':'New coin price change over the last hour. Raising this requires stronger recent momentum. Negative values allow a recent decline.',
  'take_profit_return':'Held coin price change over four hours, not your personal profit. Raising this delays rotation until a larger market rise.',
@@ -47,13 +49,14 @@ HELP={
  'cooldown_seconds':'Minimum seconds after any fill before another automatic trade. 10 seconds permits frequent checks, but other filters and network delays can prevent a trade.',
 }
 METRIC_HELP={
+ 'profit_horizon_seconds':'Hypothetical time allowed to earn the target: 1 second to 24 hours. The last-hour percentage rise is scaled linearly by this duration, then fees, spread and slippage are deducted. Longer durations can allow more entries, but this is not a forecast. Trend data is five-minute; checks target 10 seconds. Does not force an exit or guarantee profit by a deadline. Type exact seconds in the box (3600 = 1 hour; 86400 = 24 hours).',
  'fee_rate':'Simulation fee charged on each buy and sell, in percent. Enter your verified Kraken spot/API taker fee tier; this app cannot read your account fees. Do not lower it merely to make trades pass.',
  'slippage_rate':'Extra adverse price movement assumed on each buy and sell, in percent, in addition to the observed spread and exchange fee. This is an estimate, not a measured fill.',
  'Destination 4h gain':HELP['entry_return'],'Destination 1h gain':HELP['min_recent_return'],
  'Source 4h gain':HELP['take_profit_return'],'Momentum slowdown':HELP['slowdown_margin'],
  'Destination / source volatility':HELP['volatility_ratio'],'Destination spread':HELP['max_spread'],
  'Cooldown':HELP['cooldown_seconds'],'Net profit on sold portion':HELP['target_profit_usd'],
- 'Entry profit scenario':HELP['target_profit_usd'],
+ 'Entry profit scenario':HELP['profit_horizon_seconds']+' '+HELP['target_profit_usd'],
  'Source net profit':'Estimated net gain on the whole held position after entry and exit costs; the portion sold must separately meet the dollar target.',
  'Evaluation interval':'At least 10 seconds between automatic decisions. Five-minute completed bars supply trend context; fresh order books determine execution costs.',
  'Market data':'Every watched coin needs fresh quotes and aligned completed five-minute bars.',
@@ -65,9 +68,11 @@ METRIC_HELP={
 }
 
 def slider_value(key,value):
-    return float(value) if key in ('cooldown_seconds','target_profit_usd') else float(value)*100
+    return float(value) if key in ('cooldown_seconds','target_profit_usd','profit_horizon_seconds') else float(value)*100
 
 def slider_text(key,value):
+    if key=='profit_horizon_seconds':
+        return f'{value:g} s' if value<60 else (f'{value/60:.1f} min' if value<3600 else f'{value/3600:.2f} h')
     return f'{value:g} s' if key=='cooldown_seconds' else (f'${value:.2f}' if key=='target_profit_usd' else f'{value:.2f}%')
 
 class Controls:
@@ -124,6 +129,8 @@ class Controls:
                            bg=PANEL,fg=TEXT,troughcolor=BORDER,highlightthickness=0,bd=0,
                            command=lambda value,k=key:self.changed(k))
             scale.pack(side='left',fill='x',expand=True)
+            if key=='profit_horizon_seconds':
+                tk.Spinbox(row,from_=1,to=86400,textvariable=variable,width=8,bg=PANEL,fg=TEXT,insertbackground=TEXT,command=lambda:self.changed('profit_horizon_seconds')).pack(side='left',padx=4)
             label=owner.label(row,slider_text(key,variable.get()),size=8,width=8,anchor='e')
             label.pack(side='right')
             self.slider_labels[key]=label
@@ -139,6 +146,7 @@ class Controls:
         self.settings_status=owner.label(bottom,'Saved settings active',fg=MUTED,size=8,wraplength=280,justify='left')
         self.settings_status.pack(side='left',padx=10)
         self.initializing=False
+        self.slider_vars['profit_horizon_seconds'].trace_add('write',self.horizon_changed)
         self.build_manual(manual_parent)
         owner.button(manual_parent,'Export analysis report (.txt)',self.export_report).pack(anchor='w',padx=12,pady=8)
         owner.label(manual_parent,'Includes all fills, recorded decision metrics and current account outcome. No credentials.',fg=MUTED,size=8,wraplength=600).pack(anchor='w',padx=12,pady=(0,12))
@@ -166,8 +174,18 @@ class Controls:
         self.manual_status=owner.label(parent,'Preview or place an order using the applied settings.',fg=MUTED,size=9,anchor='w',wraplength=650,justify='left')
         self.manual_status.pack(fill='x',padx=12,pady=(2,12))
 
+    def horizon_changed(self,*_args):
+        try:
+            self.changed('profit_horizon_seconds')
+        except (ValueError,tk.TclError,ArithmeticError):
+            self.dirty=True
+            self.settings_status.config(text='Enter a whole horizon from 1 to 86400 seconds',fg=RED)
+
     def pending(self):
-        return {'resize_minimum_orders':self.resize_minimum.get(),**{key:(int(v.get()) if key=='cooldown_seconds' else str(Decimal(str(v.get()))/(1 if key=='target_profit_usd' else 100))) for key,v in self.slider_vars.items()}}
+        horizon=self.slider_vars['profit_horizon_seconds'].get()
+        if not horizon.is_integer() or not 1<=horizon<=86400:
+            raise ValueError('Horizon must be a whole number from 1 to 86400 seconds')
+        return {'resize_minimum_orders':self.resize_minimum.get(),**{key:(int(v.get()) if key in ('cooldown_seconds','profit_horizon_seconds') else str(Decimal(str(v.get()))/(1 if key=='target_profit_usd' else 100))) for key,v in self.slider_vars.items()}}
 
     def changed(self,key):
         if self.initializing:
@@ -261,7 +279,7 @@ class Controls:
                 chosen_label=report['candidates'][report['chosen']]['label']
                 checks.append(check('Automatic route priority','Another route has priority',chosen_label,False))
             self.last_checks=checks
-            labels=dict(target_profit_usd='Net profit on sold portion' if '→' in candidate['label'] else 'Entry profit scenario',entry_return='Destination 4h gain',min_recent_return='Destination 1h gain',take_profit_return='Source 4h gain',slowdown_margin='Momentum slowdown',volatility_ratio='Destination / source volatility',max_spread='Destination spread',cooldown_seconds='Cooldown')
+            labels=dict(profit_horizon_seconds='Entry profit scenario',target_profit_usd='Net profit on sold portion' if '→' in candidate['label'] else 'Entry profit scenario',entry_return='Destination 4h gain',min_recent_return='Destination 1h gain',take_profit_return='Source 4h gain',slowdown_margin='Momentum slowdown',volatility_ratio='Destination / source volatility',max_spread='Destination spread',cooldown_seconds='Cooldown')
             for key,badge in self.slider_status.items():
                 item=next((item for item in checks if item['label']==labels.get(key)),None)
                 badge.config(text=('PASS' if item['passed'] else 'FAIL') if item else ('SIZE' if key=='rotation_fraction' else 'N/A'),fg=(GREEN if item['passed'] else RED) if item else MUTED)

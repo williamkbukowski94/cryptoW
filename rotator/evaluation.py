@@ -24,6 +24,26 @@ def rotation_quantity(holding, source, target, config):
     return min(held,amount)
 
 
+def entry_scenario(snapshot, recent_return, event, config):
+    """Linear continuation of last-hour return, scaled to the chosen duration.
+
+    This intentionally simple sensitivity scenario is neither a forecast nor
+    evidence of second-level movement. Trend samples remain five-minute closes.
+    """
+    seconds=config.get('profit_horizon_seconds',3600)
+    assumed_return=max(D(0),recent_return)*D(seconds)/D(3600)
+    q=D(event['quantity'])
+    hypothetical_net=q*snapshot.bid*(1+assumed_return)*(1-D(config['slippage_rate']))*(1-D(config['fee_rate']))
+    profit=hypothetical_net-D(event['notional'])-D(event['fee'])
+    baseline=q*snapshot.bid*(1-D(config['slippage_rate']))*(1-D(config['fee_rate']))
+    required_return=(D(event['notional'])+D(event['fee'])+D(config['target_profit_usd']))/baseline-1
+    return dict(horizon_seconds=seconds,observed_last_hour_return=str(recent_return),
+                assumed_horizon_return=str(assumed_return),net_profit_usd=str(profit),
+                required_price_rise=str(required_return),
+                method='Linear scaling of nonnegative last-hour return by horizon / 3600; not a forecast.',
+                data_limit='Five-minute trend samples and 10-second target checks cannot measure or execute a one-second opportunity.')
+
+
 def pct(value):
     return f'{value*100:+.3f}%'
 
@@ -109,10 +129,11 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
                     signals={key:{name:str(getattr(sig,name)) for name in ('change','recent','previous','volatility')} for key,sig in signals.items()},
                     quotes={key:dict(bid=str(snap.bid),ask=str(snap.ask),observed_at=snap.observed_at) for key,snap in snapshots.items()},
                     equity_before=str(equity(state,snapshots)), equity_after=trial['equity'] if trial else None)
+        scenario_details=next((event.get('profit_scenario') for event in events if event.get('profit_scenario')),None)
         ready=all(item['passed'] for item in checks)
         candidates.append(dict(label=label,checks=checks,ready=ready,
                                readiness=round(sum(item['passed'] for item in checks)/len(checks)*100),
-                               state=trial,events=events))
+                               state=trial,events=events,profit_scenario=scenario_details))
 
     # Same deterministic priority for reporting and automatic execution.
     for source in sorted(state['positions']):
@@ -175,10 +196,11 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
                        equity(trial,snapshots)*D(c['max_allocation'])/(1+D(c['fee_rate'])))
             event=fill(trial,snapshots[target],'buy',budget/price,c)
             # A historical scenario is a cost hurdle, never a forecast or guaranteed gain.
-            q=D(event['quantity'])
-            scenario=q*snapshots[target].bid*(1+max(D(0),signals[target].recent))*(1-D(c['slippage_rate']))*(1-D(c['fee_rate']))-D(event['notional'])-D(event['fee'])
+            scenario_details=entry_scenario(snapshots[target],signals[target].recent,event,c)
+            event['profit_scenario']=scenario_details
+            scenario=D(scenario_details['net_profit_usd'])
             goal=D(c['target_profit_usd'])
-            checks.append(check('Entry profit scenario',f'${scenario:.4f}',f'≥ ${goal:.2f} if last hour gain repeats',scenario>=goal,scenario/goal*100))
+            checks.append(check('Entry profit scenario',f'${scenario:.4f}',f'≥ ${goal:.2f} over {c.get("profit_horizon_seconds",3600)}s (hypothetical)',scenario>=goal,scenario/goal*100))
             event['reason']='Automatic initial entry: all required checks passed'
             event['origin']='automatic'
             trial['last_trade']=now
@@ -199,4 +221,4 @@ def public_report(report):
     """Only explanation fields cross into the UI; discard executable trial states."""
     return dict(generated_at=report['generated_at'],candle=report['candle'],
                 chosen=report['chosen'],best_label=report['best']['label'],
-                candidates=[{k:value[k] for k in ('label','checks','ready','readiness')} for value in report['candidates']])
+                candidates=[{k:value[k] for k in ('label','checks','ready','readiness','profit_scenario')} for value in report['candidates']])

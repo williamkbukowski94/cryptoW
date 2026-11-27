@@ -142,3 +142,40 @@ class ProfitTests(unittest.TestCase):
         target=self.s['BTC/USD']
         target=replace(target,market=replace(target.market,minimum_cost=D('100')))
         self.assertEqual(rotation_quantity(dict(quantity='.01'),self.s['LTC/USD'],target,self.c),D('.01'))
+
+    def test_horizon_changes_entry_eligibility_and_records_scenario(self):
+        short={**self.c,'profit_horizon_seconds':1}
+        long={**self.c,'profit_horizon_seconds':86400}
+        a=evaluate(self.state,self.s,short,NOW)
+        b=evaluate(self.state,self.s,long,NOW)
+        self.assertIsNone(a['chosen'])
+        self.assertIsNotNone(b['chosen'])
+        first=a['candidates'][0]['profit_scenario']
+        self.assertEqual(first['horizon_seconds'],1)
+        self.assertLess(D(first['net_profit_usd']),D(0))
+        self.assertGreater(D(b['candidates'][0]['profit_scenario']['net_profit_usd']),D('.01'))
+        self.assertEqual(self.state['cash'],'20')
+
+    def test_horizon_default_preserves_previous_hour_scenario(self):
+        from rotator.evaluation import entry_scenario
+        event=step(self.state,self.s,self.c,NOW)[0]
+        snap=self.s[event['symbol']]
+        from rotator.core import signal
+        sig=signal(snap)
+        details=entry_scenario(snap,sig.recent,event,self.c)
+        self.assertEqual(D(details['assumed_horizon_return']),sig.recent)
+        for value in (0,86401,1.5,True):
+            with self.assertRaises(ValueError):
+                validate({**self.c,'profit_horizon_seconds':value})
+
+    def test_horizon_persists_with_other_thresholds(self):
+        from rotator.storage import save_thresholds,THRESHOLD_KEYS
+        with tempfile.TemporaryDirectory() as tmp:
+            db=connect(Path(tmp)/'p.db')
+            try:
+                values={k:self.c[k] for k in THRESHOLD_KEYS}
+                values['profit_horizon_seconds']=7200
+                save_thresholds(db,self.c,values)
+                self.assertEqual(effective_config(db,self.c)['profit_horizon_seconds'],7200)
+            finally:
+                db.close()

@@ -1,9 +1,9 @@
-# cryptoW 0.7.0
+# cryptoW 0.8.0
 
-- Fix scheduler jitter: wait a full configured interval after cycle completion so varying fetch times do not cause repeated evaluation-interval skips. Network fetching adds latency; no overlapping cycles.
-- Rotation slice becomes a preferred size. The enabled, visible minimum-size adjustment checkbox permits increasing it to meet source and destination exchange minimums. Holding and dollar caps, allocation, liquidity and profit gates remain enforced. Disable the checkbox for exact slice behavior.
-- Add saved per-side fee and slippage sliders with clear explanations. Defaults remain conservative assumptions; enter only your verified exchange fee tier. Previously paid fees/cost basis are preserved.
-- Display current blockers directly in the evaluation summary and highlight stopped trader status.
-- Export the cost assumptions and estimated round-trip break-even rise excluding spread and target profit.
+Add a saved profit-scenario horizon slider from 1 to 86400 seconds (24 hours), plus an exact-seconds input. Default 3600 seconds preserves the previous one-hour entry scenario. Apply thresholds to activate.
 
-Existing paper balances/history are preserved. Close the old app, install the .deb, reopen, and press Start paper trader. Save changes with Apply thresholds. These fixes do not guarantee frequent qualifying trades or profit, and no live orders are implemented.
+New-entry eligibility uses the last-hour nonnegative return scaled linearly by horizon / 3600, then subtracts both modeled fees, slippage and spread. Reports and new trade records include the horizon, assumed movement, required price rise and resulting scenario profit. This is a sensitivity scenario, not a validated forecast. Longer horizons extrapolate farther and may overstate opportunities.
+
+Completed five-minute trend data and approximately 10-second checks cannot resolve or execute a one-second opportunity. Horizon does not alter cadence, force an exit, or guarantee profit by a deadline. Rotations still require actual sold-portion profit and all existing checks.
+
+Close cryptoW and install the new .deb. Existing balances, settings and history are preserved.

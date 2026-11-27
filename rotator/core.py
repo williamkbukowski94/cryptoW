@@ -15,7 +15,7 @@ DEFAULTS = {
     'entry_return': '0.01', 'take_profit_return': '0.03',
     'min_recent_return': '0', 'slowdown_margin': '0',
     'rotation_fraction': '0.25', 'volatility_ratio': '0.80',
-    'resize_minimum_orders': True, 'target_profit_usd': '0.01', 'cooldown_seconds': 10, 'daily_loss_usd': '1',
+    'profit_horizon_seconds': 3600, 'resize_minimum_orders': True, 'target_profit_usd': '0.01', 'cooldown_seconds': 10, 'daily_loss_usd': '1',
     'max_drawdown_fraction': '0.10', 'poll_seconds': 10, 'settings_version': 3,
 }
 
@@ -72,6 +72,9 @@ def validate(c):
     for key in ('max_positions', 'cooldown_seconds', 'poll_seconds'):
         if type(c[key]) is not int or c[key] <= 0:
             raise ValueError(f'{key} must be a positive integer')
+    horizon=c.get('profit_horizon_seconds',3600)
+    if type(horizon) is not int or not 1 <= horizon <= 86400:
+        raise ValueError('profit_horizon_seconds must be an integer from 1 to 86400')
     if c['poll_seconds'] < 10:
         raise ValueError('poll_seconds must be at least 10')
 
