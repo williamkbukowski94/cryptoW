@@ -381,7 +381,7 @@ class Dashboard:
             reason = last.get('reason','')
             if reason:
                 status += '   ·   '+reason[:125]
-        self.runner_status.config(text=status,fg=RED if halted else MUTED)
+        self.runner_status.config(text=status,fg=RED if halted or not active else MUTED)
         self.controls.refresh(state,paused,active)
         records = self.db.execute("SELECT id,time,value FROM events WHERE json_extract(value,'$.kind')='paper_fill' ORDER BY id DESC LIMIT 200").fetchall()
         signature = tuple(r[0] for r in records)

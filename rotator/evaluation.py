@@ -1,7 +1,27 @@
 """One shared explanation and execution plan for every automatic decision."""
 import copy
+from decimal import ROUND_UP
 from datetime import datetime, timezone
 from .core import D, check_snapshot, equity, fill, signal
+
+
+def rotation_quantity(holding, source, target, config):
+    """Preferred slice, raised only enough to satisfy both markets' minimums."""
+    held=D(holding['quantity'])
+    preferred=held*D(config['rotation_fraction'])
+    if not config.get('resize_minimum_orders',True):
+        return preferred
+    fee=D(config['fee_rate'])
+    sell_price=source.bid*(1-D(config['slippage_rate']))
+    buy_price=target.ask*(1+D(config['slippage_rate']))
+    target_min=max(target.market.minimum_cost,target.market.minimum_quantity*buy_price)*(1+fee)
+    needed=max(preferred,source.market.minimum_quantity,source.market.minimum_cost/sell_price,
+               target_min/(sell_price*(1-fee)))
+    amount=needed.quantize(D(1).scaleb(-source.market.quantity_decimals),rounding=ROUND_UP)
+    # One extra source precision unit covers destination rounding down.
+    if amount>preferred:
+        amount+=D(1).scaleb(-source.market.quantity_decimals)
+    return min(held,amount)
 
 
 def pct(value):
@@ -118,7 +138,9 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
             events=[]
             error=None
             try:
-                amount=D(holding['quantity'])*D(c['rotation_fraction'])
+                amount=rotation_quantity(holding,snapshots[source],snapshots[target],c)
+                checks.append(check('Rotation size',f'{amount} {source} ({amount/D(holding["quantity"])*100:.2f}% of holding)',
+                    'Preferred slice; minimum-size adjustment enabled' if c.get('resize_minimum_orders',True) else 'Exact configured slice',True))
                 before=D(trial['cash'])
                 sold=fill(trial,snapshots[source],'sell',amount,c)
                 gain=D(sold['realized_pnl'])

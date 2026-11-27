@@ -27,5 +27,6 @@
   "settings_version": 3,
   "min_recent_return": "0",
   "slowdown_margin": "0",
-  "target_profit_usd": "0.01"
+  "target_profit_usd": "0.01",
+  "resize_minimum_orders": true
 }

@@ -15,7 +15,7 @@ DEFAULTS = {
     'entry_return': '0.01', 'take_profit_return': '0.03',
     'min_recent_return': '0', 'slowdown_margin': '0',
     'rotation_fraction': '0.25', 'volatility_ratio': '0.80',
-    'target_profit_usd': '0.01', 'cooldown_seconds': 10, 'daily_loss_usd': '1',
+    'resize_minimum_orders': True, 'target_profit_usd': '0.01', 'cooldown_seconds': 10, 'daily_loss_usd': '1',
     'max_drawdown_fraction': '0.10', 'poll_seconds': 10, 'settings_version': 3,
 }
 
@@ -40,6 +40,8 @@ def upgrade_settings(settings):
 
 
 def validate(c):
+    if type(c.get('resize_minimum_orders',True)) is not bool:
+        raise ValueError('resize_minimum_orders must be boolean')
     if c['mode'] != 'paper':
         raise ValueError('This release supports paper mode only; no real orders are implemented')
     if c['exchange'] != 'kraken':

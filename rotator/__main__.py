@@ -116,7 +116,9 @@ def main():
                         return 1
                 if args.command == 'scan':
                     break
-                while not stopping and time.monotonic() - started < config['poll_seconds']:
+                # Space completed decisions, not request starts; fetch latency varies.
+                finished = time.monotonic()
+                while not stopping and time.monotonic() - finished < config['poll_seconds']:
                     time.sleep(0.5)
     finally:
         db.close()

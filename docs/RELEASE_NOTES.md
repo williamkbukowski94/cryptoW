@@ -1,7 +1,9 @@
-# cryptoW 0.6.1
+# cryptoW 0.7.0
 
-Text analysis reports now include every current route with its actual/required values, pass/fail checks and explicit blockers. New-entry hypothetical profit is distinguished from held-position and sold-portion profit. Reports include runner and pause status, remaining cooldown, risk halts, applied settings and unsaved previews, selection and execution priority, market quotes/signals/minimums/timestamps, estimated full-position exit profit, and the latest 100 skip/error/decision events. Stale evaluation errors are preserved and cached valuations labeled.
+- Fix scheduler jitter: wait a full configured interval after cycle completion so varying fetch times do not cause repeated evaluation-interval skips. Network fetching adds latency; no overlapping cycles.
+- Rotation slice becomes a preferred size. The enabled, visible minimum-size adjustment checkbox permits increasing it to meet source and destination exchange minimums. Holding and dollar caps, allocation, liquidity and profit gates remain enforced. Disable the checkbox for exact slice behavior.
+- Add saved per-side fee and slippage sliders with clear explanations. Defaults remain conservative assumptions; enter only your verified exchange fee tier. Previously paid fees/cost basis are preserved.
+- Display current blockers directly in the evaluation summary and highlight stopped trader status.
+- Export the cost assumptions and estimated round-trip break-even rise excluding spread and target profit.
 
-Current evaluations are read-only reproductions at export time; recorded runner events describe prior actual cycles. Trading rules are unchanged. Existing balances/history are preserved.
-
-Close cryptoW, install the updated .deb with App Center, reopen, and export a new report.
+Existing paper balances/history are preserved. Close the old app, install the .deb, reopen, and press Start paper trader. Save changes with Apply thresholds. These fixes do not guarantee frequent qualifying trades or profit, and no live orders are implemented.

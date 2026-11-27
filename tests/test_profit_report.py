@@ -115,3 +115,30 @@ class ProfitTests(unittest.TestCase):
                 self.assertIn('signals',document['market_data']['BTC/USD'])
             finally:
                 db.close()
+
+    def test_minimum_rotation_resize_and_opt_out(self):
+        from rotator.evaluation import rotation_quantity
+        source=self.s['LTC/USD']
+        source=replace(source,market=replace(source.market,minimum_quantity=D('.08')))
+        target=self.s['BTC/USD']
+        holding=dict(quantity='.18',cost='8')
+        amount=rotation_quantity(holding,source,target,self.c)
+        self.assertGreaterEqual(amount,D('.08'))
+        self.assertLessEqual(amount,D('.18'))
+        self.assertEqual(rotation_quantity(holding,source,target,{**self.c,'resize_minimum_orders':False}),D('.045'))
+
+    def test_resize_also_accounts_for_destination_minimum(self):
+        from rotator.evaluation import rotation_quantity
+        source=self.s['LTC/USD']
+        target=self.s['BTC/USD']
+        target=replace(target,market=replace(target.market,minimum_cost=D('5')))
+        amount=rotation_quantity(dict(quantity='.18'),source,target,self.c)
+        proceeds=amount*source.bid*(1-D(self.c['slippage_rate']))*(1-D(self.c['fee_rate']))
+        self.assertGreaterEqual(proceeds,D('5')*(1+D(self.c['fee_rate'])))
+        self.assertLessEqual(amount,D('.18'))
+
+    def test_resize_never_invents_holdings(self):
+        from rotator.evaluation import rotation_quantity
+        target=self.s['BTC/USD']
+        target=replace(target,market=replace(target.market,minimum_cost=D('100')))
+        self.assertEqual(rotation_quantity(dict(quantity='.01'),self.s['LTC/USD'],target,self.c),D('.01'))

@@ -12,7 +12,7 @@ real orders, or withdraw money.** No API keys or deposits are needed.
 ## Install without a terminal
 
 1. Open [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-2. Download **cryptow_0.6.1_all.deb**.
+2. Download **cryptow_0.7.0_all.deb**.
 3. Open the downloaded file with **App Center**, click **Install**, and authenticate.
 4. Search for **cryptoW** in Ubuntu's Applications overview and click its icon.
 
@@ -197,3 +197,19 @@ application-code license.
 
 API references: [Kraken developer documentation](https://docs.kraken.com/),
 [Kraken fee schedule](https://www.kraken.com/pro/fees).
+
+## Version 0.7.0 execution fixes
+
+The runner waits 10 seconds after each completed cycle, plus fetch latency, avoiding
+premature duplicate checks. The evaluation summary lists blockers directly.
+Rotation percentage is now a preferred slice: the visible minimum-size adjustment
+checkbox allows larger slices to meet both markets' exchange minimums. Disable it
+to require the exact percentage. Holdings, $8 order cap and all risk/profit checks
+still apply; infeasible routes remain blocked.
+
+Fee and slippage sliders are saved per-side simulation assumptions. Enter your
+verified Kraken spot/API taker fee, not a lower number chosen to create a profit.
+The app cannot verify your account fee tier. Reports include these assumptions and
+a round-trip break-even price-rise estimate excluding spread and profit target.
+Historical paid fees remain in your holdings' cost basis. Start the paper trader
+after reopening the app; evaluation alone does not start trading.

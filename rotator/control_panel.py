@@ -21,6 +21,8 @@ RED='#ff8796'
 BLUE='#7ba9ff'
 
 SLIDERS=(
+    ('fee_rate','Assumed exchange fee per side',.01,1,.01),
+    ('slippage_rate','Assumed slippage per side',.01,1,.01),
     ('target_profit_usd','Minimum net profit (USD)',.01,1,.01),
     ('entry_return','Buy: minimum 4-hour rise',.1,15,.1),
     ('min_recent_return','Buy: minimum 1-hour rise',-5,5,.1),
@@ -32,6 +34,8 @@ SLIDERS=(
     ('cooldown_seconds','Minimum time between trades (s)',10,14400,10),
 )
 HELP={
+ 'fee_rate':'Simulation fee charged on each buy and sell, in percent. Enter your verified Kraken spot/API taker fee tier; this app cannot read your account fees. Do not lower it merely to make trades pass.',
+ 'slippage_rate':'Extra adverse price movement assumed on each buy and sell, in percent, in addition to the observed spread and exchange fee. This is an estimate, not a measured fill.',
  'target_profit_usd':'USD profit required on the portion sold, after its allocated purchase cost and selling costs, plus the new purchase fee when rotating. Higher means fewer qualifying sales. New buys use a hypothetical repeat of the last hour gain to check costs; this is not a prediction.',
  'entry_return':'New coin price change over four hours. Raising this requires a stronger sustained rise before buying.',
  'min_recent_return':'New coin price change over the last hour. Raising this requires stronger recent momentum. Negative values allow a recent decline.',
@@ -39,10 +43,12 @@ HELP={
  'slowdown_margin':'Previous hour gain minus latest hour gain, in percentage points. Raising this requires a larger slowdown before rotating. Zero still requires some slowdown.',
  'volatility_ratio':'New coin return volatility divided by held coin volatility over four hours. 80% requires the new coin to be less than 80% as volatile. Lower is stricter; it does not guarantee safety.',
  'max_spread':'Ask minus bid divided by midpoint. A lower maximum rejects expensive trading gaps more often. Applies to both legs.',
- 'rotation_fraction':'Fraction of your held quantity sold in a rotation. 25% sells one quarter. Smaller portions may fail exchange minimums or the USD profit target.',
+ 'rotation_fraction':'Preferred fraction of your held quantity sold in a rotation. 25% sells one quarter. When minimum-size adjustment is enabled, the app may sell a larger portion to meet both markets’ minimums. Dollar limits, holdings and profit checks still apply.',
  'cooldown_seconds':'Minimum seconds after any fill before another automatic trade. 10 seconds permits frequent checks, but other filters and network delays can prevent a trade.',
 }
 METRIC_HELP={
+ 'fee_rate':'Simulation fee charged on each buy and sell, in percent. Enter your verified Kraken spot/API taker fee tier; this app cannot read your account fees. Do not lower it merely to make trades pass.',
+ 'slippage_rate':'Extra adverse price movement assumed on each buy and sell, in percent, in addition to the observed spread and exchange fee. This is an estimate, not a measured fill.',
  'Destination 4h gain':HELP['entry_return'],'Destination 1h gain':HELP['min_recent_return'],
  'Source 4h gain':HELP['take_profit_return'],'Momentum slowdown':HELP['slowdown_margin'],
  'Destination / source volatility':HELP['volatility_ratio'],'Destination spread':HELP['max_spread'],
@@ -124,6 +130,8 @@ class Controls:
             badge=owner.label(row,'—',fg=MUTED,size=8,width=5)
             badge.pack(side='right',padx=(0,4))
             self.slider_status[key]=badge
+        self.resize_minimum=tk.BooleanVar(value=owner.config.get('resize_minimum_orders',True))
+        tk.Checkbutton(parent,text='Allow larger rotation slices to meet exchange minimums',variable=self.resize_minimum,command=lambda:self.changed('rotation_fraction'),bg=PANEL,fg=TEXT,selectcolor=PANEL,activebackground=PANEL,activeforeground=TEXT).pack(anchor='w',padx=12)
         bottom=tk.Frame(parent,bg=PANEL)
         bottom.pack(fill='x',padx=12,pady=7)
         self.apply_button=owner.button(bottom,'Apply thresholds',self.apply)
@@ -159,14 +167,14 @@ class Controls:
         self.manual_status.pack(fill='x',padx=12,pady=(2,12))
 
     def pending(self):
-        return {key:(int(v.get()) if key=='cooldown_seconds' else str(Decimal(str(v.get()))/(1 if key=='target_profit_usd' else 100))) for key,v in self.slider_vars.items()}
+        return {'resize_minimum_orders':self.resize_minimum.get(),**{key:(int(v.get()) if key=='cooldown_seconds' else str(Decimal(str(v.get()))/(1 if key=='target_profit_usd' else 100))) for key,v in self.slider_vars.items()}}
 
     def changed(self,key):
         if self.initializing:
             return
         self.slider_labels[key].config(text=slider_text(key,self.slider_vars[key].get()))
         self.check_detail.config(text=HELP[key])
-        self.dirty=any(Decimal(self.pending()[key])!=Decimal(self.owner.config[key]) for key in self.slider_vars)
+        self.dirty=any(Decimal(self.pending()[key])!=Decimal(self.owner.config[key]) for key in self.pending())
         self.settings_status.config(text='Unsaved preview — Apply to activate' if self.dirty else 'Saved settings active',fg=BLUE if self.dirty else MUTED)
 
     def apply(self):
@@ -262,8 +270,9 @@ class Controls:
             score=round(passed/len(checks)*100)
             ready=passed==len(checks)
             age=int(now-min(s.observed_at for s in self.snapshots.values()))
+            blockers='; '.join(item['label']+': '+item['actual'] for item in checks if not item['passed'])
             self.summary.config(text=f'{candidate["label"]} · {score}% checks passed ({passed}/{len(checks)})\n'+
-                                ('All green → eligible at next automatic evaluation' if ready else 'Blocked until every required check is green')+f' · data {age}s old',fg=GREEN if ready else MUTED)
+                                ('All green → eligible at next automatic evaluation' if ready else 'BLOCKED: '+blockers)+f' · data {age}s old',fg=GREEN if ready else MUTED)
         except Exception as exc:
             checks=copy.deepcopy(self.last_checks)
             for item in checks:

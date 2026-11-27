@@ -79,6 +79,12 @@ def build_report(db, base, snapshots, now, *, running=None, pending_settings=Non
             status_observed_at=now),
         current_evaluation=diagnostics,market_data=market_data,recent_runner_events=recent[-100:],
         valuation_status='fresh' if fresh else 'cached prices; do not treat as current account valuation',
+        cost_model=dict(fee_source='User-configured simulation assumption; account fee tier is not verified',
+            fee_per_side=config['fee_rate'],slippage_per_side=config['slippage_rate'],
+            round_trip_price_rise_to_break_even_excluding_spread=str(
+                (1+D(config['fee_rate']))*(1+D(config['slippage_rate']))/
+                ((1-D(config['fee_rate']))*(1-D(config['slippage_rate'])))-1),
+            note='Profit target and observed spread increase the required rise. Previously paid fees remain in cost basis.'),
         settings=config,account=dict(cash=state['cash'],equity=str(total),
             change_since_start=str(total-D(config['initial_usd'])),fees_paid=state['fees'],
             realized_pnl=state['realized_pnl'],positions=positions),history=events)
