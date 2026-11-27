@@ -7,12 +7,44 @@ replaceable; Kraken is the first implemented adapter.
 **Paper trading only. This release cannot access private Kraken accounts, place
 real orders, or withdraw money.** No API keys or deposits are needed.
 
+## Current strategy: quick-start adaptive signals
+
+Version 0.9.0 combines the profit-horizon slider (1 second–24 hours) with an
+adaptive strategy window. Kraken strategy snapshots use **completed one-minute
+closes**. With 13 closes (12 minutes of history), evaluation can begin immediately;
+those historical prices are fetched from Kraken, so no hour-long startup wait is
+needed. The window starts at 12 minutes and grows by two minutes every two minutes
+until 60 minutes, capped by available completed history. Its start time survives
+restarts in the paper database.
+
+Trend and volatility use the full selected window. Recent momentum uses its last
+half (6–30 minutes), compared with the previous half for slowdown. The evaluation
+summary and report show the actual window lengths. Buy/source trend sliders refer
+to that window; recent gain and slowdown refer to its halves. **Existing percentage
+thresholds are preserved** and may remain restrictive on a shorter window.
+
+Entry scenarios scale the recent-half return by your chosen horizon divided by
+the actual recent-half duration. They deduct both assumed fees, spread and slippage.
+This is a simple sensitivity calculation, not evidence that repeating or extending
+a short move will generate profit. A longer horizon can make the scenario pass
+more easily without making a trade safer. Existing rotations require actual net
+profit on the sold portion and all other risk/order checks.
+
+Trading checks remain approximately every 10 seconds plus network latency; chart
+history and derivatives remain based on five-minute prices. A one-second scenario
+selection cannot resolve or execute a one-second opportunity. Horizon does not
+force an exit. For multi-day paper trials, the exported history and current route
+blockers allow assessment of fees, net results and drawdown before changing rules.
+
+Earlier version notes below describe the former fixed four-hour/one-hour signals;
+the adaptive strategy above supersedes those signal periods for Kraken snapshots.
+
 ![cryptoW desktop dashboard](docs/screenshot.png)
 
 ## Install without a terminal
 
 1. Open [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-2. Download **cryptow_0.8.0_all.deb**.
+2. Download **cryptow_0.9.0_all.deb**.
 3. Open the downloaded file with **App Center**, click **Install**, and authenticate.
 4. Search for **cryptoW** in Ubuntu's Applications overview and click its icon.
 
@@ -198,7 +230,7 @@ application-code license.
 API references: [Kraken developer documentation](https://docs.kraken.com/),
 [Kraken fee schedule](https://www.kraken.com/pro/fees).
 
-## Version 0.8.0 execution fixes
+## Version 0.9.0 execution fixes
 
 The runner waits 10 seconds after each completed cycle, plus fetch latency, avoiding
 premature duplicate checks. The evaluation summary lists blockers directly.

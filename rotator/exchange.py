@@ -26,6 +26,7 @@ class Snapshot:
     ask_quantity: Decimal
     observed_at: float
     candles: tuple[tuple[int, Decimal], ...]
+    bar_seconds: int = 300
 
     @property
     def mid(self):
@@ -52,8 +53,8 @@ class Kraken:
         self.cache = {}
 
     def _get(self, method, **params):
-        ttl = 60 if method in ('AssetPairs','SystemStatus') else (300 if method=='OHLC' else 0)
-        key=(method,tuple(sorted(params.items())),int(time.time()//300) if method=='OHLC' else 0)
+        ttl = 60 if method in ('AssetPairs','SystemStatus') else (int(params.get('interval',5))*60 if method=='OHLC' else 0)
+        key=(method,tuple(sorted(params.items())),int(time.time()//(int(params.get('interval',5))*60)) if method=='OHLC' else 0)
         cached=self.cache.get(key)
         if cached and time.monotonic()-cached[0]<ttl:
             return cached[1]
@@ -90,14 +91,14 @@ class Kraken:
         return found
 
     def snapshot(self, market):
-        result = self._get('OHLC', pair=market.exchange_id, interval=5)
+        result = self._get('OHLC', pair=market.exchange_id, interval=1)
         rows = next(value for key, value in result.items() if key != 'last')
         # Kraken always includes the unfinished candle as its last row.
         candles = tuple((int(row[0]), D(row[4])) for row in rows[:-1])
         book = next(iter(self._get('Depth', pair=market.exchange_id, count=1).values()))
         bid, ask = book['bids'][0], book['asks'][0]
         return Snapshot(market, D(bid[0]), D(ask[0]), D(bid[1]), D(ask[1]),
-                        time.time(), candles)
+                        time.time(), candles, 60)
 
     def history(self, market: Market, since: int) -> list[tuple[int, Decimal]]:
         """Completed five-minute closes; timestamp each close at interval end."""

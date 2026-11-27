@@ -91,6 +91,7 @@ class Signal:
     recent: Decimal
     previous: Decimal
     volatility: float
+    momentum_seconds: int = 3600
 
 
 def signal(s):
@@ -101,21 +102,50 @@ def signal(s):
                   closes[-(HOUR_BARS+1)] / closes[-(2*HOUR_BARS+1)] - 1, statistics.pstdev(returns))
 
 
+def adaptive_signal(snapshot, state, now):
+    """12m history immediately, growing to 60m since first strategy evaluation.
+
+    Compare the two halves of that window to detect momentum slowdown. Only
+    completed one-minute closes count; never fabricate sub-minute observations.
+    Older five-minute snapshot adapters retain their legacy signal contract.
+    """
+    if snapshot.bar_seconds!=60:
+        return signal(snapshot),dict(mode='legacy',trend_seconds=14400,momentum_seconds=3600)
+    elapsed=max(0,now-state.get('signal_started_at',now))
+    desired=min(60,12+int(elapsed//60))
+    available=len(snapshot.candles)-1
+    bars=min(desired,available)
+    bars-=bars%2
+    if bars<12:
+        raise ValueError('Need at least 12 minutes of completed one-minute history')
+    closes=[price for _,price in snapshot.candles[-(bars+1):]]
+    half=bars//2
+    returns=[math.log(float(b/a)) for a,b in zip(closes,closes[1:])]
+    result=Signal(closes[-1]/closes[0]-1,closes[-1]/closes[-(half+1)]-1,
+                  closes[-(half+1)]/closes[0]-1,statistics.pstdev(returns),half*60)
+    return result,dict(mode='adaptive',trend_seconds=bars*60,momentum_seconds=half*60,
+        desired_trend_seconds=desired*60,
+        note='12m minimum growing to 60m; recent half compared with previous half. Historical prices available immediately; growth limited by available complete bars.')
+
+
 def check_snapshot(s, now):
     values = [s.bid, s.ask, s.bid_quantity, s.ask_quantity]
     if any(not v.is_finite() or v <= 0 for v in values) or s.bid > s.ask:
         raise ValueError(f'{s.market.symbol}: invalid book')
     if not -5 <= now - s.observed_at <= 60:
         raise ValueError(f'{s.market.symbol}: stale quote')
-    if len(s.candles) < LOOKBACK_BARS+1:
-        raise ValueError(f'{s.market.symbol}: need 49 completed five-minute candles')
-    recent = s.candles[-(LOOKBACK_BARS+1):]
+    required=13 if s.bar_seconds==60 else LOOKBACK_BARS+1
+    if s.bar_seconds not in (60,300):
+        raise ValueError('Unsupported snapshot candle interval')
+    if len(s.candles) < required:
+        raise ValueError(f'{s.market.symbol}: need {required} completed candles at {s.bar_seconds}s spacing')
+    recent = s.candles[-(min(61,len(s.candles)) if s.bar_seconds==60 else LOOKBACK_BARS+1):]
     if any(not p.is_finite() or p <= 0 for _, p in recent):
         raise ValueError('Invalid candle close')
-    if any(b[0] - a[0] != BAR_SECONDS for a, b in zip(recent, recent[1:])):
+    if any(b[0] - a[0] != s.bar_seconds for a, b in zip(recent, recent[1:])):
         raise ValueError(f'{s.market.symbol}: candle gap')
-    age = now - (recent[-1][0] + BAR_SECONDS)
-    if not 0 <= age <= BAR_SECONDS + 60:
+    age = now - (recent[-1][0] + s.bar_seconds)
+    if not 0 <= age <= s.bar_seconds + 60:
         raise ValueError(f'{s.market.symbol}: stale or unfinished candle')
 
 

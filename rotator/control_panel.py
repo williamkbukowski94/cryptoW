@@ -25,9 +25,9 @@ SLIDERS=(
     ('slippage_rate','Assumed slippage per side',.01,1,.01),
     ('profit_horizon_seconds','Profit scenario horizon (seconds)',1,86400,1),
     ('target_profit_usd','Minimum net profit (USD)',.01,1,.01),
-    ('entry_return','Buy: minimum 4-hour rise',.1,15,.1),
-    ('min_recent_return','Buy: minimum 1-hour rise',-5,5,.1),
-    ('take_profit_return','Rotate: minimum 4-hour rise',.1,20,.1),
+    ('entry_return','Buy: minimum trend rise',.1,15,.1),
+    ('min_recent_return','Buy: minimum recent rise',-5,5,.1),
+    ('take_profit_return','Rotate: minimum trend rise',.1,20,.1),
     ('slowdown_margin','Rotate: minimum slowdown',0,5,.1),
     ('volatility_ratio','New coin volatility / old coin',10,99,1),
     ('max_spread','Maximum bid–ask gap',.05,2,.05),
@@ -35,31 +35,32 @@ SLIDERS=(
     ('cooldown_seconds','Minimum time between trades (s)',10,14400,10),
 )
 HELP={
- 'profit_horizon_seconds':'Hypothetical time allowed to earn the target: 1 second to 24 hours. The last-hour percentage rise is scaled linearly by this duration, then fees, spread and slippage are deducted. Longer durations can allow more entries, but this is not a forecast. Trend data is five-minute; checks target 10 seconds. Does not force an exit or guarantee profit by a deadline. Type exact seconds in the box (3600 = 1 hour; 86400 = 24 hours).',
+ 'profit_horizon_seconds':'Hypothetical time allowed to earn the target: 1 second to 24 hours. The recent-window percentage rise is scaled linearly by this duration, then fees, spread and slippage are deducted. Longer durations can allow more entries, but this is not a forecast. Strategy bars are one-minute; checks target 10 seconds. Does not force an exit or guarantee profit by a deadline. Type exact seconds in the box (3600 = 1 hour; 86400 = 24 hours).',
  'fee_rate':'Simulation fee charged on each buy and sell, in percent. Enter your verified Kraken spot/API taker fee tier; this app cannot read your account fees. Do not lower it merely to make trades pass.',
  'slippage_rate':'Extra adverse price movement assumed on each buy and sell, in percent, in addition to the observed spread and exchange fee. This is an estimate, not a measured fill.',
- 'target_profit_usd':'USD profit required on the portion sold, after its allocated purchase cost and selling costs, plus the new purchase fee when rotating. Higher means fewer qualifying sales. New buys scale the last-hour gain over the chosen horizon to check costs; this is not a prediction.',
- 'entry_return':'New coin price change over four hours. Raising this requires a stronger sustained rise before buying.',
- 'min_recent_return':'New coin price change over the last hour. Raising this requires stronger recent momentum. Negative values allow a recent decline.',
- 'take_profit_return':'Held coin price change over four hours, not your personal profit. Raising this delays rotation until a larger market rise.',
- 'slowdown_margin':'Previous hour gain minus latest hour gain, in percentage points. Raising this requires a larger slowdown before rotating. Zero still requires some slowdown.',
- 'volatility_ratio':'New coin return volatility divided by held coin volatility over four hours. 80% requires the new coin to be less than 80% as volatile. Lower is stricter; it does not guarantee safety.',
+ 'target_profit_usd':'USD profit required on the portion sold, after its allocated purchase cost and selling costs, plus the new purchase fee when rotating. Higher means fewer qualifying sales. New buys scale the recent-window gain over the chosen horizon to check costs; this is not a prediction.',
+ 'entry_return':'New coin price change over the adaptive 12–60 minute window (see evaluation summary). Raising this requires a stronger sustained rise before buying.',
+ 'min_recent_return':'New coin price change over the recent half of the adaptive window (6–30 minutes). Raising this requires stronger recent momentum. Negative values allow a recent decline.',
+ 'take_profit_return':'Held coin price change over the adaptive 12–60 minute window, not your personal profit. Raising this delays rotation until a larger market rise.',
+ 'slowdown_margin':'Previous-half gain minus recent-half gain, in percentage points. Raising this requires a larger slowdown before rotating. Zero still requires some slowdown.',
+ 'volatility_ratio':'New coin return volatility divided by held coin volatility over the adaptive 12–60 minute window. 80% requires the new coin to be less than 80% as volatile. Lower is stricter; it does not guarantee safety.',
  'max_spread':'Ask minus bid divided by midpoint. A lower maximum rejects expensive trading gaps more often. Applies to both legs.',
  'rotation_fraction':'Preferred fraction of your held quantity sold in a rotation. 25% sells one quarter. When minimum-size adjustment is enabled, the app may sell a larger portion to meet both markets’ minimums. Dollar limits, holdings and profit checks still apply.',
  'cooldown_seconds':'Minimum seconds after any fill before another automatic trade. 10 seconds permits frequent checks, but other filters and network delays can prevent a trade.',
 }
 METRIC_HELP={
- 'profit_horizon_seconds':'Hypothetical time allowed to earn the target: 1 second to 24 hours. The last-hour percentage rise is scaled linearly by this duration, then fees, spread and slippage are deducted. Longer durations can allow more entries, but this is not a forecast. Trend data is five-minute; checks target 10 seconds. Does not force an exit or guarantee profit by a deadline. Type exact seconds in the box (3600 = 1 hour; 86400 = 24 hours).',
+ 'profit_horizon_seconds':'Hypothetical time allowed to earn the target: 1 second to 24 hours. The recent-window percentage rise is scaled linearly by this duration, then fees, spread and slippage are deducted. Longer durations can allow more entries, but this is not a forecast. Strategy bars are one-minute; checks target 10 seconds. Does not force an exit or guarantee profit by a deadline. Type exact seconds in the box (3600 = 1 hour; 86400 = 24 hours).',
  'fee_rate':'Simulation fee charged on each buy and sell, in percent. Enter your verified Kraken spot/API taker fee tier; this app cannot read your account fees. Do not lower it merely to make trades pass.',
  'slippage_rate':'Extra adverse price movement assumed on each buy and sell, in percent, in addition to the observed spread and exchange fee. This is an estimate, not a measured fill.',
+ 'Destination trend gain':HELP['entry_return'],'Destination recent gain':HELP['min_recent_return'],'Source trend gain':HELP['take_profit_return'],
  'Destination 4h gain':HELP['entry_return'],'Destination 1h gain':HELP['min_recent_return'],
  'Source 4h gain':HELP['take_profit_return'],'Momentum slowdown':HELP['slowdown_margin'],
  'Destination / source volatility':HELP['volatility_ratio'],'Destination spread':HELP['max_spread'],
  'Cooldown':HELP['cooldown_seconds'],'Net profit on sold portion':HELP['target_profit_usd'],
  'Entry profit scenario':HELP['profit_horizon_seconds']+' '+HELP['target_profit_usd'],
  'Source net profit':'Estimated net gain on the whole held position after entry and exit costs; the portion sold must separately meet the dollar target.',
- 'Evaluation interval':'At least 10 seconds between automatic decisions. Five-minute completed bars supply trend context; fresh order books determine execution costs.',
- 'Market data':'Every watched coin needs fresh quotes and aligned completed five-minute bars.',
+ 'Evaluation interval':'At least 10 seconds between automatic decisions. Completed one-minute bars supply adaptive trend context; fresh order books determine execution costs.',
+ 'Market data':'Every watched coin needs fresh quotes and aligned completed one-minute bars.',
  'Loss limits':'Blocks trades at the daily loss or peak-to-current account drawdown limit. Existing holdings remain exposed.',
  'Order / balance limits':'Checks exchange minimums, maximum order size, liquidity, USD reserve and portfolio allocation.',
  'Automatic trader':'Use Start to run automatic paper decisions.', 'Pause state':'Resume to permit paper trades.',
@@ -279,7 +280,7 @@ class Controls:
                 chosen_label=report['candidates'][report['chosen']]['label']
                 checks.append(check('Automatic route priority','Another route has priority',chosen_label,False))
             self.last_checks=checks
-            labels=dict(profit_horizon_seconds='Entry profit scenario',target_profit_usd='Net profit on sold portion' if '→' in candidate['label'] else 'Entry profit scenario',entry_return='Destination 4h gain',min_recent_return='Destination 1h gain',take_profit_return='Source 4h gain',slowdown_margin='Momentum slowdown',volatility_ratio='Destination / source volatility',max_spread='Destination spread',cooldown_seconds='Cooldown')
+            labels=dict(profit_horizon_seconds='Entry profit scenario',target_profit_usd='Net profit on sold portion' if '→' in candidate['label'] else 'Entry profit scenario',entry_return='Destination trend gain',min_recent_return='Destination recent gain',take_profit_return='Source trend gain',slowdown_margin='Momentum slowdown',volatility_ratio='Destination / source volatility',max_spread='Destination spread',cooldown_seconds='Cooldown')
             for key,badge in self.slider_status.items():
                 item=next((item for item in checks if item['label']==labels.get(key)),None)
                 badge.config(text=('PASS' if item['passed'] else 'FAIL') if item else ('SIZE' if key=='rotation_fraction' else 'N/A'),fg=(GREEN if item['passed'] else RED) if item else MUTED)
@@ -289,7 +290,9 @@ class Controls:
             ready=passed==len(checks)
             age=int(now-min(s.observed_at for s in self.snapshots.values()))
             blockers='; '.join(item['label']+': '+item['actual'] for item in checks if not item['passed'])
-            self.summary.config(text=f'{candidate["label"]} · {score}% checks passed ({passed}/{len(checks)})\n'+
+            window=next(iter(report['signal_windows'].values()))
+            window_text=f"Trend {window['trend_seconds']//60}m · momentum halves {window['momentum_seconds']//60}m · "
+            self.summary.config(text=window_text+f'{candidate["label"]} · {score}% checks passed ({passed}/{len(checks)})\n'+
                                 ('All green → eligible at next automatic evaluation' if ready else 'BLOCKED: '+blockers)+f' · data {age}s old',fg=GREEN if ready else MUTED)
         except Exception as exc:
             checks=copy.deepcopy(self.last_checks)

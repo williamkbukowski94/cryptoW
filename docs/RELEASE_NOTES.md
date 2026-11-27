@@ -1,9 +1,13 @@
-# cryptoW 0.8.0
+# cryptoW 0.9.0
 
-Add a saved profit-scenario horizon slider from 1 to 86400 seconds (24 hours), plus an exact-seconds input. Default 3600 seconds preserves the previous one-hour entry scenario. Apply thresholds to activate.
+Includes the 1-second to 24-hour profit-scenario slider from 0.8.0, plus adaptive shorter strategy signals:
 
-New-entry eligibility uses the last-hour nonnegative return scaled linearly by horizon / 3600, then subtracts both modeled fees, slippage and spread. Reports and new trade records include the horizon, assumed movement, required price rise and resulting scenario profit. This is a sensitivity scenario, not a validated forecast. Longer horizons extrapolate farther and may overstate opportunities.
+- Fetch completed one-minute strategy bars; 12 minutes of historical data is enough to start evaluating immediately.
+- Start with a 12-minute trend/volatility window and grow to 60 minutes over the next 48 minutes, capped by available bars. Persist the strategy start time across restarts.
+- Compare the recent and previous halves (6–30 minutes each) for momentum and slowdown. Display/report actual windows and use neutral trend/recent slider labels.
+- Scale the entry sensitivity scenario by the actual measured recent-half duration rather than an assumed hour. Export the horizon, assumed movement, required gain, window lengths and profit estimate.
+- Keep ten-second target scheduling, minimum-order resizing, fee/slippage controls, actual sold-portion profit and account safeguards. Five-minute chart derivatives are unchanged.
 
-Completed five-minute trend data and approximately 10-second checks cannot resolve or execute a one-second opportunity. Horizon does not alter cadence, force an exit, or guarantee profit by a deadline. Rotations still require actual sold-portion profit and all existing checks.
+The app already has access to historical prices; hourly data never required waiting an hour after opening. Shorter signals are more responsive but have not been demonstrated to be profitable. The horizon is hypothetical, not a profit deadline, validated forecast or forced-exit timer. Existing thresholds and paper balances/history are preserved.
 
-Close cryptoW and install the new .deb. Existing balances, settings and history are preserved.
+Close cryptoW, install this .deb, reopen and Start paper trader. Inspect the window and blockers, apply settings deliberately and export reports after the multi-day trial.

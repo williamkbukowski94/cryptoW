@@ -1,7 +1,7 @@
 """Portable, factual paper-account report. No API keys or account identifiers."""
 import json
 from datetime import datetime, timezone
-from .core import D, equity, signal
+from .core import D, equity, signal, adaptive_signal
 from .evaluation import evaluate, public_report
 from .storage import effective_config, load
 
@@ -33,12 +33,12 @@ def build_report(db, base, snapshots, now, *, running=None, pending_settings=Non
     total=equity(state,snapshots)
     market_data={}
     for symbol,snap in snapshots.items():
-        sig=signal(snap) if len(snap.candles)>=49 else None
+        sig=adaptive_signal(snap,state,now)[0] if len(snap.candles)>=(13 if snap.bar_seconds==60 else 49) else None
         market_data[symbol]=dict(bid=str(snap.bid),ask=str(snap.ask),spread=str(snap.spread),
             bid_quantity=str(snap.bid_quantity),ask_quantity=str(snap.ask_quantity),
             quote_observed_at=snap.observed_at,quote_age_seconds=now-snap.observed_at,
             last_completed_bar_open=snap.candles[-1][0] if snap.candles else None,
-            candle_count=len(snap.candles),
+            candle_count=len(snap.candles),bar_seconds=snap.bar_seconds,
             minimum_quantity=str(snap.market.minimum_quantity),minimum_cost=str(snap.market.minimum_cost),
             quantity_decimals=snap.market.quantity_decimals,
             signals={key:str(getattr(sig,key)) for key in ('change','recent','previous','volatility')} if sig else None)
@@ -66,7 +66,7 @@ def build_report(db, base, snapshots, now, *, running=None, pending_settings=Non
             realized_pnl='Sold portions only, after allocated entry cost and exit fee.',
             unrealized_pnl='Current bid value less remaining fee-inclusive cost basis; excludes future exit fee/slippage.',
             evaluation='Current evaluation is a read-only reproduction at export time, not a committed decision. Runner events describe prior actual cycles. Unknown runner status blocks readiness conservatively.',
-            target='Minimum net USD gain on each sold portion. Entry scenario scales nonnegative previous-hour return linearly by profit_horizon_seconds / 3600; not a forecast. Horizon does not change execution cadence or force an exit.',
+            target='Minimum net USD gain on each sold portion. Entry scenario scales nonnegative recent-window return linearly by profit_horizon_seconds / momentum_window_seconds; not a forecast. Horizon does not change execution cadence or force an exit.',
             attribution='Current equity is account-wide. Historical fills cannot each be assigned the total subsequent account change.'),
         runtime=dict(runner_status='running' if running is True else ('stopped' if running is False else 'unknown; export caller did not supply runner state'),
             paused=paused,last_trade=state['last_trade'],last_evaluation=state.get('last_evaluation'),

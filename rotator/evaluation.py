@@ -2,7 +2,7 @@
 import copy
 from decimal import ROUND_UP
 from datetime import datetime, timezone
-from .core import D, check_snapshot, equity, fill, signal
+from .core import D, check_snapshot, equity, fill, signal, adaptive_signal
 
 
 def rotation_quantity(holding, source, target, config):
@@ -24,24 +24,24 @@ def rotation_quantity(holding, source, target, config):
     return min(held,amount)
 
 
-def entry_scenario(snapshot, recent_return, event, config):
-    """Linear continuation of last-hour return, scaled to the chosen duration.
+def entry_scenario(snapshot, recent_return, event, config, momentum_seconds=3600):
+    """Linear continuation of recent-window return, scaled to the chosen duration.
 
     This intentionally simple sensitivity scenario is neither a forecast nor
-    evidence of second-level movement. Trend samples remain five-minute closes.
+    evidence of second-level movement. Kraken strategy samples are completed one-minute closes.
     """
     seconds=config.get('profit_horizon_seconds',3600)
-    assumed_return=max(D(0),recent_return)*D(seconds)/D(3600)
+    assumed_return=max(D(0),recent_return)*D(seconds)/D(momentum_seconds)
     q=D(event['quantity'])
     hypothetical_net=q*snapshot.bid*(1+assumed_return)*(1-D(config['slippage_rate']))*(1-D(config['fee_rate']))
     profit=hypothetical_net-D(event['notional'])-D(event['fee'])
     baseline=q*snapshot.bid*(1-D(config['slippage_rate']))*(1-D(config['fee_rate']))
     required_return=(D(event['notional'])+D(event['fee'])+D(config['target_profit_usd']))/baseline-1
-    return dict(horizon_seconds=seconds,observed_last_hour_return=str(recent_return),
+    return dict(horizon_seconds=seconds,observed_momentum_return=str(recent_return),momentum_window_seconds=momentum_seconds,
                 assumed_horizon_return=str(assumed_return),net_profit_usd=str(profit),
                 required_price_rise=str(required_return),
-                method='Linear scaling of nonnegative last-hour return by horizon / 3600; not a forecast.',
-                data_limit='Five-minute trend samples and 10-second target checks cannot measure or execute a one-second opportunity.')
+                method='Linear scaling of nonnegative recent-window return by horizon / momentum_window_seconds; not a forecast.',
+                data_limit='Completed trend samples and 10-second target checks cannot measure or execute a one-second opportunity.')
 
 
 def pct(value):
@@ -67,6 +67,8 @@ def validate_market_data(snapshots,config,now):
     times={s.candles[-1][0] for s in snapshots.values()}
     if len(times)!=1:
         raise ValueError('Markets are on different candle intervals; retry next cycle')
+    if len({s.bar_seconds for s in snapshots.values()})!=1:
+        raise ValueError('Markets have different candle durations')
     return next(iter(times))
 
 
@@ -74,6 +76,7 @@ def risk_state(state,snapshots,config,now):
     updated=copy.deepcopy(state)
     total=equity(updated,snapshots)
     updated['equity'],updated['valued_at']=str(total),now
+    updated.setdefault('signal_started_at',now)
     day=datetime.fromtimestamp(now,timezone.utc).date().isoformat()
     if day!=updated['day']:
         updated.update(day=day,day_open=str(total),daily_halted=False)
@@ -90,7 +93,7 @@ def common_checks(state,updated,candle,config,now,paused,running):
     return [
         check('Automatic trader','Running' if running else 'Stopped','Running',running),
         check('Pause state','Paused' if paused else 'Resumed','Resumed',not paused),
-        check('Market data','Fresh, aligned five-minute bars','Valid full watchlist',True),
+        check('Market data','Fresh, aligned completed bars','Valid full watchlist',True),
         check('Loss limits','Halted' if updated['halted'] or updated['daily_halted'] else 'Within limits',
               'Within daily / drawdown limits',not updated['halted'] and not updated['daily_halted']),
         check('Evaluation interval',f'{now-state.get("last_evaluation",0):.0f}s since check',
@@ -106,15 +109,17 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
     updated=risk_state(state,snapshots,config,now)
     common=common_checks(state,updated,candle,config,now,paused,running)
     c={**config,'_snapshots':snapshots}
-    signals={s:signal(value) for s,value in snapshots.items()}
+    prepared={s:adaptive_signal(value,state,now) for s,value in snapshots.items()}
+    signals={s:value[0] for s,value in prepared.items()}
+    windows={s:value[1] for s,value in prepared.items()}
     candidates=[]
 
     def target_checks(target):
         sig=signals[target]
         spread=snapshots[target].spread
         max_spread=D(c['max_spread'])
-        return [minimum('Destination 4h gain',sig.change,D(c['entry_return'])),
-                minimum('Destination 1h gain',sig.recent,D(c['min_recent_return'])),
+        return [minimum('Destination trend gain' if snapshots[target].bar_seconds==60 else 'Destination 4h gain',sig.change,D(c['entry_return'])),
+                minimum('Destination recent gain' if snapshots[target].bar_seconds==60 else 'Destination 1h gain',sig.recent,D(c['min_recent_return'])),
                 check('Destination spread',pct(spread),'≤ '+pct(max_spread),spread<=max_spread,
                       100 if spread<=max_spread else max_spread/spread*100)]
 
@@ -123,7 +128,7 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
                             'Minimums, size, liquidity, reserve, allocation',error is None))
         for event in events:
             if event['kind']=='paper_fill':
-                event['decision_context'] = dict(evaluated_at=now, route=label,
+                event['decision_context'] = dict(evaluated_at=now, route=label, signal_windows=windows,
                     settings={k:v for k,v in config.items() if not k.startswith('_')},
                     checks=copy.deepcopy(checks),
                     signals={key:{name:str(getattr(sig,name)) for name in ('change','recent','previous','volatility')} for key,sig in signals.items()},
@@ -148,7 +153,7 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
             ratio=D(str(signals[target].volatility/source_sig.volatility)) if source_sig.volatility>0 else None
             quiet=signals[target].volatility<threshold
             checks=[
-                minimum('Source 4h gain',source_sig.change,D(c['take_profit_return'])),
+                minimum('Source trend gain' if snapshots[source].bar_seconds==60 else 'Source 4h gain',source_sig.change,D(c['take_profit_return'])),
                 minimum('Source net profit',net_gain,D(0),strict=True),
                 minimum('Momentum slowdown',slowdown,D(c['slowdown_margin']),strict=D(c['slowdown_margin'])==0),
                 check('Destination / source volatility',pct(ratio) if ratio is not None else 'Source volatility is zero',
@@ -196,7 +201,7 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
                        equity(trial,snapshots)*D(c['max_allocation'])/(1+D(c['fee_rate'])))
             event=fill(trial,snapshots[target],'buy',budget/price,c)
             # A historical scenario is a cost hurdle, never a forecast or guaranteed gain.
-            scenario_details=entry_scenario(snapshots[target],signals[target].recent,event,c)
+            scenario_details=entry_scenario(snapshots[target],signals[target].recent,event,c,signals[target].momentum_seconds)
             event['profit_scenario']=scenario_details
             scenario=D(scenario_details['net_profit_usd'])
             goal=D(c['target_profit_usd'])
@@ -214,11 +219,11 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
         finish('No available route',copy.deepcopy(common),None,[],'No destination coin available')
     chosen=next((i for i,value in enumerate(candidates) if value['ready']),None)
     best=candidates[chosen] if chosen is not None else max(candidates,key=lambda value:value['readiness'])
-    return dict(generated_at=now,candle=candle,candidates=candidates,chosen=chosen,best=best,risk_state=updated)
+    return dict(generated_at=now,candle=candle,candidates=candidates,chosen=chosen,best=best,risk_state=updated,signal_windows=windows)
 
 
 def public_report(report):
     """Only explanation fields cross into the UI; discard executable trial states."""
     return dict(generated_at=report['generated_at'],candle=report['candle'],
-                chosen=report['chosen'],best_label=report['best']['label'],
+                signal_windows=report['signal_windows'],chosen=report['chosen'],best_label=report['best']['label'],
                 candidates=[{k:value[k] for k in ('label','checks','ready','readiness','profit_scenario')} for value in report['candidates']])
