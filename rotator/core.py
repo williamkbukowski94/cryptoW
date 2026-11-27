@@ -15,7 +15,7 @@ DEFAULTS = {
     'entry_return': '0.01', 'take_profit_return': '0.03',
     'min_recent_return': '0', 'slowdown_margin': '0',
     'rotation_fraction': '0.25', 'volatility_ratio': '0.80',
-    'stop_loss_fraction': '0.02', 'entry_score_min': '0.66', 'evidence_min_samples': 20, 'profit_horizon_seconds': 3600, 'resize_minimum_orders': True, 'target_profit_usd': '0.01', 'cooldown_seconds': 10, 'daily_loss_usd': '1',
+    'exploratory_paper': False, 'stop_loss_fraction': '0.02', 'entry_score_min': '0.66', 'evidence_min_samples': 20, 'profit_horizon_seconds': 3600, 'resize_minimum_orders': True, 'target_profit_usd': '0.01', 'cooldown_seconds': 10, 'daily_loss_usd': '1',
     'max_drawdown_fraction': '0.10', 'poll_seconds': 10, 'settings_version': 3,
 }
 
@@ -40,6 +40,8 @@ def upgrade_settings(settings):
 
 
 def validate(c):
+    if type(c.get('exploratory_paper',False)) is not bool:
+        raise ValueError('exploratory_paper must be boolean')
     if type(c.get('resize_minimum_orders',True)) is not bool:
         raise ValueError('resize_minimum_orders must be boolean')
     if c['mode'] != 'paper':

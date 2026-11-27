@@ -32,5 +32,6 @@
   "profit_horizon_seconds": 3600,
   "stop_loss_fraction": "0.02",
   "entry_score_min": "0.66",
-  "evidence_min_samples": 20
+  "evidence_min_samples": 20,
+  "exploratory_paper": false
 }

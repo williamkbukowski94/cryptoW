@@ -37,7 +37,7 @@ SLIDERS=(
 HELP={
  'cash_reserve_usd':'Cash automatic purchases must leave untouched. Minimum $0.10. Fees are included before checking the reserve.',
  'stop_loss_fraction':'Exit to USD when estimated proceeds after selling costs are below fee-inclusive purchase cost by this percentage. Execution may be delayed or blocked by market constraints; not a guaranteed loss cap.',
- 'entry_score_min':'Fraction of three signals passing: trend threshold, recent threshold and strictly positive recent momentum. Historical evidence is a separate mandatory gate.',
+ 'entry_score_min':'Fraction of three signals passing: trend threshold, recent threshold and strictly positive recent momentum. Historical evidence is a separate gate; optional paper exploration permits insufficient samples only.',
  'profit_horizon_seconds':'Maximum time held before attempting to sell to USD. Also the historical replay holding deadline. Available prices are one-minute: sub-minute horizons cannot support historical entry evidence. Exits run on the next valid evaluation; this is not a guaranteed execution deadline.',
  'fee_rate':'Simulation fee charged on each buy and sell, in percent. Enter your verified Kraken spot/API taker fee tier; this app cannot read your account fees. Do not lower it merely to make trades pass.',
  'slippage_rate':'Extra adverse price movement assumed on each buy and sell, in percent, in addition to the observed spread and exchange fee. This is an estimate, not a measured fill.',
@@ -52,7 +52,7 @@ HELP={
  'cooldown_seconds':'Minimum seconds after any fill before another automatic trade. 10 seconds permits frequent checks, but other filters and network delays can prevent a trade.',
 }
 METRIC_HELP={
- 'Historical evidence':'Chronological non-overlapping historical episodes, including losses and modeled costs. At least 20 total and 10 held-out episodes; positive training mean and positive approximate validation lower mean required. Repeated tuning compromises holdout independence.',
+ 'Historical evidence':'Chronological non-overlapping historical episodes, including losses and modeled costs. Optional paper exploration bypasses insufficient samples only, not failed validation. At least 20 total and 10 held-out episodes; positive training mean and positive approximate validation lower mean required. Repeated tuning compromises holdout independence.',
  'Exit condition':'Independent sell to USD for profit target, net loss, holding deadline or risk halt. Exits bypass entry cooldown and entry loss halt, but still require fresh data and executable orders.',
  'Entry signal score':HELP['entry_score_min'],
  'profit_horizon_seconds':'Hypothetical time allowed to earn the target: 1 second to 24 hours. The recent-window percentage rise is scaled linearly by this duration, then fees, spread and slippage are deducted. Longer durations can allow more entries, but this is not a forecast. Strategy bars are one-minute; checks target 10 seconds. Does not force an exit or guarantee profit by a deadline. Type exact seconds in the box (3600 = 1 hour; 86400 = 24 hours).',
@@ -144,8 +144,10 @@ class Controls:
             badge=owner.label(row,'—',fg=MUTED,size=8,width=5)
             badge.pack(side='right',padx=(0,4))
             self.slider_status[key]=badge
+        self.exploratory=tk.BooleanVar(value=owner.config.get('exploratory_paper',False))
+        tk.Checkbutton(parent,text='Allow exploratory entries while evidence is insufficient (paper only)',variable=self.exploratory,command=lambda:self.changed('entry_score_min'),bg=PANEL,fg=TEXT,selectcolor=PANEL,activebackground=PANEL,activeforeground=TEXT,wraplength=500,justify='left').pack(anchor='w',padx=12)
         self.resize_minimum=tk.BooleanVar(value=owner.config.get('resize_minimum_orders',True))
-        owner.label(parent,'Independent USD exits · historical evidence required for buys',fg=MUTED,size=8).pack(anchor='w',padx=12)
+        owner.label(parent,'Independent USD exits · exploration is optional and unvalidated',fg=MUTED,size=8).pack(anchor='w',padx=12)
         bottom=tk.Frame(parent,bg=PANEL)
         bottom.pack(fill='x',padx=12,pady=7)
         self.apply_button=owner.button(bottom,'Apply thresholds',self.apply)
@@ -192,7 +194,7 @@ class Controls:
         horizon=self.slider_vars['profit_horizon_seconds'].get()
         if not horizon.is_integer() or not 1<=horizon<=86400:
             raise ValueError('Horizon must be a whole number from 1 to 86400 seconds')
-        return {**{key:self.owner.config[key] for key in __import__('rotator.storage',fromlist=['THRESHOLD_KEYS']).THRESHOLD_KEYS},**{key:(int(v.get()) if key in ('cooldown_seconds','profit_horizon_seconds') else str(Decimal(str(v.get()))/(1 if key in ('target_profit_usd','cash_reserve_usd') else 100))) for key,v in self.slider_vars.items()}}
+        return {**{key:self.owner.config[key] for key in __import__('rotator.storage',fromlist=['THRESHOLD_KEYS']).THRESHOLD_KEYS},'exploratory_paper':self.exploratory.get(),**{key:(int(v.get()) if key in ('cooldown_seconds','profit_horizon_seconds') else str(Decimal(str(v.get()))/(1 if key in ('target_profit_usd','cash_reserve_usd') else 100))) for key,v in self.slider_vars.items()}}
 
     def changed(self,key):
         if self.initializing:

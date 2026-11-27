@@ -60,7 +60,7 @@ def commit(db, state, events, audit=None):
 
 
 THRESHOLD_KEYS = ('entry_return', 'min_recent_return', 'take_profit_return',
-                  'slowdown_margin', 'volatility_ratio', 'max_spread', 'rotation_fraction', 'cooldown_seconds', 'target_profit_usd', 'fee_rate', 'slippage_rate', 'resize_minimum_orders', 'profit_horizon_seconds', 'cash_reserve_usd', 'stop_loss_fraction', 'entry_score_min')
+                  'slowdown_margin', 'volatility_ratio', 'max_spread', 'rotation_fraction', 'cooldown_seconds', 'target_profit_usd', 'fee_rate', 'slippage_rate', 'resize_minimum_orders', 'profit_horizon_seconds', 'cash_reserve_usd', 'stop_loss_fraction', 'entry_score_min', 'exploratory_paper')
 
 
 def effective_config(db, base):

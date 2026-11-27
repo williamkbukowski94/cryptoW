@@ -3,12 +3,23 @@
 Native Ubuntu desktop paper-trading research app with a replaceable exchange adapter
 and public Kraken market data. **No private API access or real orders.**
 
-Download [cryptow_0.10.0_all.deb](https://github.com/williamkbukowski94/cryptoW/releases/latest),
+Download [cryptow_0.10.1_all.deb](https://github.com/williamkbukowski94/cryptoW/releases/latest),
 close the old app, install in App Center, reopen and Start paper trader. Existing
 balances, fee-inclusive costs, settings and history survive. Existing holdings may
 exit immediately if their original purchase age exceeds the holding deadline or
 another exit condition applies. Legacy timestamps are inferred from recorded buys;
 missing timestamps remain unknown. An upgrade does not reset past losses.
+
+## Optional exploratory paper entries
+
+To gather forward paper-trading results before historical validation is sufficient,
+check **Allow exploratory entries while evidence is insufficient (paper only)**,
+then Apply thresholds and Start paper trader. Default is off. This bypasses only
+`insufficient_evidence`; completed validation with status `rejected` still blocks.
+All signal, account, execution and risk conditions remain. Entries are explicitly
+marked EXPLORATORY PAPER / unvalidated in fills, evidence and reports. This is an
+experiment, not a probability or profitability claim. The evidence row shows total
+sample count and validation progress. Historical recording continues normally.
 
 ## Strategy redesign
 

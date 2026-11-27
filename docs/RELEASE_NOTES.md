@@ -1,24 +1,11 @@
-# cryptoW 0.10.0
+# cryptoW 0.10.1
 
-Strategy redesign: remove unsupported price extrapolation and atomic rotations.
-Add independent sell-to-USD profit, stop, holding-deadline and account-risk exits.
-Entry loss halts permit exits; explicit pause still blocks everything. Full exits
-can exceed the entry dollar cap, bounded by holdings and execution constraints.
+Add an optional paper-only checkbox to allow exploratory entries while historical
+evidence is insufficient. Default off; enable and Apply thresholds, then Start.
+Rejected validation still blocks. Other signal, account, order and risk checks
+remain mandatory. Evidence accumulation and independent exits continue normally.
+Exploratory fills are explicitly labeled unvalidated, with the original evidence
+status preserved in reports/logs. Show total samples and validation progress.
 
-Add saved USD reserve down to $0.10, net-loss percentage and entry score controls.
-Repurpose the horizon as maximum holding time. Preserve earlier settings/history;
-old rotation controls are inactive. Old holdings can be due for immediate exit.
-
-Require chronological non-overlapping historical replay evidence for new entries,
-with at least 20 total and 10 validation episodes, positive training mean and
-positive approximate validation lower mean. Export sample counts, episodes,
-win-rate uncertainty, wins/losses and drawdown. Insufficient evidence blocks buys;
-initial public history often is insufficient. This screen does not establish a
-validated advantage and repeated tuning invalidates holdout independence.
-
-Persist market history/revisions and every recorded runner or fresh GUI evaluation,
-plus manual evaluations, skips, errors, pauses, session starts/stops. Export full
-compact JSONL and gzip companions with shared references, schema, checksums and
-numbered chunks alongside the rich .txt report. No older missing metrics invented.
-
-Paper only. Close the old app, install the .deb, reopen, review settings, and Start.
+Existing settings, balances and history are preserved. Close the old app and install
+the new .deb. Exploration provides forward paper observations, not proven profit.

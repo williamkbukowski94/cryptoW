@@ -121,3 +121,13 @@ desktop metadata, builds/installs .deb and smoke-tests the installed launcher.
 These checks establish software behavior, not trading performance. Future real
 execution requires an independently designed and tested order state machine,
 reconciliation, partial-fill handling and explicit authorization.
+
+## 0.10.1 exploration exception
+
+Saved boolean exploratory_paper defaults false. When true in paper mode only,
+status insufficient_evidence may pass the evidence gate. Supported evidence passes
+normally; rejected evidence never passes through this exception. This does not
+relax other signal/account/execution/risk checks or exit rules. Both evaluation
+paths use the same helper and record entry_basis=unvalidated_exploration in the
+fill and evidence. Exports preserve the true historical status and active flag.
+Use Apply thresholds to activate; no automatic switch or threshold optimization.
