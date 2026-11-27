@@ -76,8 +76,9 @@ class ProfitTests(unittest.TestCase):
                 self.assertIn('Unavailable',data['history'][1]['decision_context'])
                 self.assertIn('unrealized_pnl',data['account']['positions']['BTC/USD'])
                 self.assertEqual(data['mode'],'PAPER SIMULATION')
-                with self.assertRaisesRegex(ValueError,'stale quote'):
-                    build_report(db,self.c,self.s,NOW+61)
+                stale=json.loads(build_report(db,self.c,self.s,NOW+61).split('\n\n',1)[1])
+                self.assertEqual(stale['current_evaluation']['status'],'unavailable')
+                self.assertIn('stale quote',stale['current_evaluation']['error'])
             finally:
                 db.close()
 
@@ -88,3 +89,29 @@ class ProfitTests(unittest.TestCase):
                 db.execute('INSERT INTO settings VALUES (1,?)',(json.dumps(dict(cooldown_seconds=14400)),))
             self.assertEqual(effective_config(db,self.c)['cooldown_seconds'],10)
             db.close()
+
+    def test_diagnostics_identify_entry_vs_rotation_and_real_blockers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'p.db'
+            db=connect(path)
+            try:
+                load(db,self.c)
+                manual_order(path,self.c,'BTC/USD','buy','2',execute=True,snapshots=self.s,now=NOW)
+                with db:
+                    db.execute('UPDATE flags SET paused=1')
+                    db.execute('INSERT INTO events(time,value) VALUES (?,?)',(NOW,json.dumps(dict(kind='skip',reason='Trade cooldown active'))))
+                document=json.loads(build_report(db,self.c,self.s,NOW,running=False,pending_settings={'entry_return':'.02'},selected_route='Buy ETH/USD').split('\n\n',1)[1])
+                self.assertEqual(document['runtime']['runner_status'],'stopped')
+                self.assertTrue(document['runtime']['paused'])
+                self.assertEqual(document['runtime']['cooldown_remaining_seconds'],10)
+                self.assertEqual(document['runtime']['unsaved_slider_preview'],{'entry_return':'.02'})
+                candidates=document['current_evaluation']['candidates']
+                self.assertEqual({c['route_type'] for c in candidates},{'rotation','new_entry'})
+                self.assertTrue(all(any(check['label']=='Automatic trader' for check in c['failed_checks']) for c in candidates))
+                self.assertIsNone(document['current_evaluation']['selected_automatic_route'])
+                self.assertIn('Hypothetical',next(c for c in candidates if c['route_type']=='new_entry')['profit_meaning'])
+                self.assertIn('estimated_full_exit_net_pnl',document['account']['positions']['BTC/USD'])
+                self.assertEqual(document['recent_runner_events'][0]['reason'],'Trade cooldown active')
+                self.assertIn('signals',document['market_data']['BTC/USD'])
+            finally:
+                db.close()

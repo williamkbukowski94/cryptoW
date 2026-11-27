@@ -297,7 +297,9 @@ class Controls:
             self.evaluate_now()
             return
         try:
-            report=build_report(self.owner.db,self.owner.base_config,self.snapshots,time.time())
+            report=build_report(self.owner.db,self.owner.base_config,self.snapshots,time.time(),
+                running=self.owner.runner_active(),pending_settings=self.pending() if self.dirty else None,
+                selected_route=self.route.get())
             path=filedialog.asksaveasfilename(parent=self.owner.root,defaultextension='.txt',initialfile='cryptoW-analysis.txt',filetypes=[('Text document','*.txt')])
             if path:
                 from pathlib import Path

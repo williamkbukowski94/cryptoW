@@ -1,9 +1,7 @@
-# cryptoW 0.6.0
+# cryptoW 0.6.1
 
-- 10-second target decision/market refresh cadence; repeat decisions within a five-minute bar are allowed. Default cooldown becomes 10 seconds; custom cooldowns are retained.
-- USD net-profit slider ($0.01–$1.00), enforced on the actual sold slice including destination purchase fee. New entries have an explicitly hypothetical last-hour-repeat cost hurdle.
-- Clearer slider labels, contextual explanations, and selected price above speed/acceleration charts.
-- Export text analysis reports with full trade history, captured decision metrics/settings, and fresh account valuation. Earlier unrecorded metrics are marked unavailable.
-- Paper only. No private Kraken access, real orders, guaranteed profit, or automatic AI tuning.
+Text analysis reports now include every current route with its actual/required values, pass/fail checks and explicit blockers. New-entry hypothetical profit is distinguished from held-position and sold-portion profit. Reports include runner and pause status, remaining cooldown, risk halts, applied settings and unsaved previews, selection and execution priority, market quotes/signals/minimums/timestamps, estimated full-position exit profit, and the latest 100 skip/error/decision events. Stale evaluation errors are preserved and cached valuations labeled.
 
-Close the previous app before installing the new .deb. Existing paper balances and history are preserved. The original JSON settings are backed up before migration. Default fee assumptions remain configurable estimates, not your verified Kraken account fee tier.
+Current evaluations are read-only reproductions at export time; recorded runner events describe prior actual cycles. Trading rules are unchanged. Existing balances/history are preserved.
+
+Close cryptoW, install the updated .deb with App Center, reopen, and export a new report.

@@ -12,7 +12,7 @@ real orders, or withdraw money.** No API keys or deposits are needed.
 ## Install without a terminal
 
 1. Open [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-2. Download **cryptow_0.6.0_all.deb**.
+2. Download **cryptow_0.6.1_all.deb**.
 3. Open the downloaded file with **App Center**, click **Install**, and authenticate.
 4. Search for **cryptoW** in Ubuntu's Applications overview and click its icon.
 
@@ -107,8 +107,11 @@ recorded decision-time checks/signals/quotes/settings for new fills, and a fresh
 account-wide valuation with realized and unrealized results. Older missing metrics
 are explicitly unavailable. The report distinguishes current account outcomes from
 individual trade attribution and includes guidance for ChatGPT to suggest testable
-settings changes. Suggestions are never applied automatically. Export requires
-fresh full-watchlist data; click Evaluate now if the report is stale.
+settings changes. Suggestions are never applied automatically. Reports include current route evaluations, every failed check, runner/pause status,
+cooldown remaining, unsaved slider previews, market data and the latest 100 runner
+skip/error/decision events. Stale data is explicitly labeled and its validation
+error is exported; cached valuations must not be treated as current. Click Evaluate
+now to refresh prices before export.
 
 Start with $20 simulated USD, keep a $4 reserve, and hold at most two coins. Initial
 entries require a positive four-hour trend and nonnegative last-hour return.
