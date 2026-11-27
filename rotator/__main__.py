@@ -90,25 +90,40 @@ def main():
                 stopping = True
             signal.signal(signal.SIGTERM, stop)
             signal.signal(signal.SIGINT, stop)
+            import uuid
+            from .telemetry import record
+            from . import __version__
+            session_id=str(uuid.uuid4())
+            with db:record(db,dict(time=time.time(),source='runner',status='session_start',session_id=session_id,app_version=__version__,settings=config))
             while not stopping:
                 started = time.monotonic()
                 try:
                     if db.execute('SELECT paused FROM flags WHERE id=1').fetchone()[0]:
+                        from .telemetry import record
+                        with db: record(db,dict(time=time.time(),session_id=session_id,source='runner',status='paused',reason='User pause blocks all orders'))
                         print('Paused', flush=True)
                     else:
                         markets = exchange.markets(config['symbols'])
                         snapshots = {s: exchange.snapshot(m) for s, m in markets.items()}
+                        from .telemetry import remember_bars,market_record
+                        snapshots=remember_bars(db,snapshots,effective_config(db,base_config))
                         from .operations import trade_lock
                         with trade_lock(args.db):
                             config = effective_config(db, base_config)
                             state = load(db, config)
                             trial = copy.deepcopy(state)
-                            events = step(trial, snapshots, config, time.time())
-                            events = commit(db, trial, events)
+                            from .evaluation import evaluate,public_report
+                            now=time.time()
+                            report=evaluate(trial,snapshots,config,now)
+                            audit=dict(time=now,session_id=session_id,source='runner',status='evaluated',settings=config,before=state,market=market_record(snapshots),result=public_report(report),cycle_started_monotonic=started)
+                            events = step(trial, snapshots, config, now,report=report)
+                            events = commit(db, trial, events,audit=audit)
                             state = load(db, config)
                         print(json.dumps(dict(events=events, equity=state['equity'], cash=state['cash'])), flush=True)
                 except Exception as exc:
                     with db:
+                        from .telemetry import record
+                        record(db,dict(time=time.time(),session_id=session_id,source='runner',status='error',error=str(exc)))
                         db.execute('INSERT INTO events(time,value) VALUES (?,?)',
                                    (time.time(), json.dumps(dict(kind='error', reason=str(exc)))))
                     print(f'Cycle stopped without trading: {exc}', file=sys.stderr, flush=True)
@@ -121,6 +136,8 @@ def main():
                 while not stopping and time.monotonic() - finished < config['poll_seconds']:
                     time.sleep(0.5)
     finally:
+        if 'session_id' in locals():
+            with db:record(db,dict(time=time.time(),source='runner',status='session_stop',session_id=session_id))
         db.close()
 
 if __name__ == '__main__':

@@ -21,9 +21,9 @@ def build_report(db, base, snapshots, now, *, running=None, pending_settings=Non
         diagnostics['status']='evaluated'
         diagnostics['selected_automatic_route']=evaluated['candidates'][evaluated['chosen']]['label'] if evaluated['chosen'] is not None else None
         for candidate in diagnostics['candidates']:
-            candidate['route_type']='new_entry' if candidate['label'].startswith('Buy ') else 'rotation'
-            candidate['profit_meaning']=('Hypothetical new-position round-trip net gain under the selected time-horizon scenario; not current holding profit.'
-                if candidate['route_type']=='new_entry' else 'Actual simulated sold-portion gain after allocated entry cost, exit costs and destination purchase fee.')
+            candidate['route_type']='new_entry' if candidate['label'].startswith('Buy ') else 'exit'
+            candidate['profit_meaning']=('Historical chronological replay statistics after modeled costs; no extrapolated future return.'
+                if candidate['route_type']=='new_entry' else 'Estimated holding exit to USD after entry and exit costs.')
             candidate['failed_checks']=[item for item in candidate['checks'] if not item['passed']]
             candidate['has_execution_priority']=candidate['label']==diagnostics['selected_automatic_route']
     except (ValueError, ArithmeticError) as exc:
@@ -59,14 +59,18 @@ def build_report(db, base, snapshots, now, *, running=None, pending_settings=Non
         if event['kind']=='paper_fill' and 'decision_context' not in event:
             event['decision_context']='Unavailable: not recorded by earlier release.'
         events.append(dict(timestamp_utc=datetime.fromtimestamp(stamp,timezone.utc).isoformat(),**event))
-    document=dict(report_version=2,mode='PAPER SIMULATION',
+    sells=[event for event in events if event.get('kind')=='paper_fill' and event.get('side')=='sell' and event.get('realized_pnl') is not None]
+    wins=[D(event['realized_pnl']) for event in sells if D(event['realized_pnl'])>0]
+    losses=[D(event['realized_pnl']) for event in sells if D(event['realized_pnl'])<=0]
+    from . import __version__
+    document=dict(app_version=__version__,report_version=3,mode='PAPER SIMULATION',
         as_of_utc=datetime.fromtimestamp(now,timezone.utc).isoformat(),
         guidance='Analyze net results, costs, drawdown and sample size. Suggest slider changes with reasons and out-of-sample paper tests. Do not treat past momentum as a profit prediction. No automatic application of suggestions.',
         definitions=dict(equity='Cash plus holdings at current bid; excludes future exit costs.',
             realized_pnl='Sold portions only, after allocated entry cost and exit fee.',
             unrealized_pnl='Current bid value less remaining fee-inclusive cost basis; excludes future exit fee/slippage.',
             evaluation='Current evaluation is a read-only reproduction at export time, not a committed decision. Runner events describe prior actual cycles. Unknown runner status blocks readiness conservatively.',
-            target='Minimum net USD gain on each sold portion. Entry scenario scales nonnegative recent-window return linearly by profit_horizon_seconds / momentum_window_seconds; not a forecast. Horizon does not change execution cadence or force an exit.',
+            target='USD net-profit trigger on a holding. Independent stop and holding-deadline exits can realize losses. profit_horizon_seconds is the maximum holding duration and historical replay duration; no guaranteed profit or execution deadline.',
             attribution='Current equity is account-wide. Historical fills cannot each be assigned the total subsequent account change.'),
         runtime=dict(runner_status='running' if running is True else ('stopped' if running is False else 'unknown; export caller did not supply runner state'),
             paused=paused,last_trade=state['last_trade'],last_evaluation=state.get('last_evaluation'),
@@ -85,6 +89,9 @@ def build_report(db, base, snapshots, now, *, running=None, pending_settings=Non
                 (1+D(config['fee_rate']))*(1+D(config['slippage_rate']))/
                 ((1-D(config['fee_rate']))*(1-D(config['slippage_rate'])))-1),
             note='Profit target and observed spread increase the required rise. Previously paid fees remain in cost basis.'),
+        telemetry=dict(evaluation_records=db.execute('SELECT count(*) FROM evaluations').fetchone()[0],first_record=db.execute('SELECT min(time) FROM evaluations').fetchone()[0],note='Complete recorded evaluation history, candle revisions and objects are in sibling log bundle. Older missing evaluations cannot be reconstructed.'),
+        trade_statistics=dict(realized_sale_count=len(sells),winning_sales=len(wins),losing_or_flat_sales=len(losses),win_rate=len(wins)/len(sells) if sells else None,mean_win=str(sum(wins,D(0))/len(wins)) if wins else None,mean_loss=str(sum(losses,D(0))/len(losses)) if losses else None,net_realized=str(sum(wins+losses,D(0))),note='Sale records may be partial exits, not independent complete experiments. Open holdings remain exposed; do not infer profitability from win rate alone.'),
+        strategy=dict(version='independent-exits-evidence-v1',retired_settings=['take_profit_return','slowdown_margin','volatility_ratio','rotation_fraction','resize_minimum_orders'],note='Retired rotation settings preserved only for migration. No atomic rotation or extrapolation. Entry evidence may be insufficient for days. Exits bypass entry cooldown and risk halt. User pause blocks all orders.'),
         settings=config,account=dict(cash=state['cash'],equity=str(total),
             change_since_start=str(total-D(config['initial_usd'])),fees_paid=state['fees'],
             realized_pnl=state['realized_pnl'],positions=positions),history=events)

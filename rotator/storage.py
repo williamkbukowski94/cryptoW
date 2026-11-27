@@ -13,6 +13,8 @@ def connect(path):
     db.execute('CREATE TABLE IF NOT EXISTS flags (id INTEGER PRIMARY KEY CHECK(id=1), paused INTEGER NOT NULL)')
     db.execute('INSERT OR IGNORE INTO flags VALUES (1,0)')
     db.execute('CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)')
+    from .telemetry import setup
+    setup(db)
     db.commit()
     return db
 
@@ -24,6 +26,11 @@ def load(db, config):
         state = json.loads(row[0])
         if state['identity'] != identity:
             raise ValueError('Account identity/budget changed. Use a separate --db file for a new experiment')
+        for symbol,position in state['positions'].items():
+            if not position.get('opened_at'):
+                stamps=[stamp for stamp,value in db.execute('SELECT time,value FROM events ORDER BY id') if (event:=json.loads(value)).get('symbol')==symbol and event.get('side')=='buy']
+                position['opened_at']=max(stamps) if stamps else None
+                position['position_id']=f'legacy:{symbol}:{position["opened_at"]}'
         return state
     state = initial_state(config)
     state['identity'] = identity
@@ -32,7 +39,7 @@ def load(db, config):
     return state
 
 
-def commit(db, state, events):
+def commit(db, state, events, audit=None):
     # Serialize with pause/resume. A pause issued during data fetching takes priority.
     with db:
         db.execute('BEGIN IMMEDIATE')
@@ -41,6 +48,11 @@ def commit(db, state, events):
             events = [dict(kind='skip', reason='Paused; no simulated orders committed')]
         else:
             db.execute('UPDATE state SET value=? WHERE id=1', (json.dumps(state),))
+        if audit is not None:
+            from .telemetry import record
+            audit={**audit,'committed':not bool(paused),'after':state if not paused else audit.get('before')}
+            evaluation_id=record(db,audit)
+            events=[{**event,'evaluation_id':evaluation_id} for event in events]
         db.executemany('INSERT INTO events(time,value) VALUES (?,?)',
                        [(time.time(), json.dumps(e)) for e in events])
     return events
@@ -48,7 +60,7 @@ def commit(db, state, events):
 
 
 THRESHOLD_KEYS = ('entry_return', 'min_recent_return', 'take_profit_return',
-                  'slowdown_margin', 'volatility_ratio', 'max_spread', 'rotation_fraction', 'cooldown_seconds', 'target_profit_usd', 'fee_rate', 'slippage_rate', 'resize_minimum_orders', 'profit_horizon_seconds')
+                  'slowdown_margin', 'volatility_ratio', 'max_spread', 'rotation_fraction', 'cooldown_seconds', 'target_profit_usd', 'fee_rate', 'slippage_rate', 'resize_minimum_orders', 'profit_horizon_seconds', 'cash_reserve_usd', 'stop_loss_fraction', 'entry_score_min')
 
 
 def effective_config(db, base):

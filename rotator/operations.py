@@ -45,17 +45,19 @@ def manual_order(path,base,symbol,side,notional,execute=False,snapshots=None,now
             now=time.time() if now is None else now
             config=effective_config(db,base)
             validate_market_data(snapshots,config,now)
+            from .telemetry import remember_bars
+            snapshots=remember_bars(db,snapshots,config)
             state=load(db,config)
             if db.execute('SELECT paused FROM flags WHERE id=1').fetchone()[0]:
                 raise ValueError('Trading is paused; resume before a manual paper order')
             trial=risk_state(state,snapshots,config,now)
-            if trial['halted'] or trial['daily_halted']:
+            if side=='buy' and (trial['halted'] or trial['daily_halted']):
                 raise ValueError('Loss limit active; manual orders are halted too')
             if side=='sell' and symbol not in trial['positions']:
                 raise ValueError('This paper account does not hold that coin')
             snapshot=snapshots[symbol]
             price=snapshot.ask*(1+D(config['slippage_rate'])) if side=='buy' else snapshot.bid*(1-D(config['slippage_rate']))
-            event=fill(trial,snapshot,side,amount/price,{**config,'_snapshots':snapshots})
+            event=fill(trial,snapshot,side,amount/price,{**config,'_snapshots':snapshots,'_now':now,'_exit':side=='sell'})
             event.update(origin='manual',reason=f'Manual paper {side}: user requested ${amount} order value; fees additional')
             from .evaluation import evaluate, public_report
             event['decision_context']=dict(settings=config, automatic_checks_bypassed=True,
@@ -63,10 +65,14 @@ def manual_order(path,base,symbol,side,notional,execute=False,snapshots=None,now
                 equity_before=str(equity(state,snapshots)),equity_after=str(equity(trial,snapshots)))
             trial['last_trade']=now
             trial['equity']=str(equity(trial,snapshots))
+            from .telemetry import record,market_record
+            audit=dict(time=now,source='manual_order' if execute else 'manual_preview',status='evaluated',settings=config,before=state,market=market_record(snapshots),result=event['decision_context']['evaluation'],manual_signal_bypass=True)
             if execute:
-                events=commit(db,trial,[event])
+                events=commit(db,trial,[event],audit=audit)
                 if events[0]['kind']!='paper_fill':
                     raise ValueError(events[0]['reason'])
+            else:
+                with db:record(db,{**audit,'committed':False,'after':state})
             return dict(executed=execute,event=event,equity=trial['equity'])
     finally:
         db.close()

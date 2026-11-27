@@ -5,45 +5,6 @@ from datetime import datetime, timezone
 from .core import D, check_snapshot, equity, fill, signal, adaptive_signal
 
 
-def rotation_quantity(holding, source, target, config):
-    """Preferred slice, raised only enough to satisfy both markets' minimums."""
-    held=D(holding['quantity'])
-    preferred=held*D(config['rotation_fraction'])
-    if not config.get('resize_minimum_orders',True):
-        return preferred
-    fee=D(config['fee_rate'])
-    sell_price=source.bid*(1-D(config['slippage_rate']))
-    buy_price=target.ask*(1+D(config['slippage_rate']))
-    target_min=max(target.market.minimum_cost,target.market.minimum_quantity*buy_price)*(1+fee)
-    needed=max(preferred,source.market.minimum_quantity,source.market.minimum_cost/sell_price,
-               target_min/(sell_price*(1-fee)))
-    amount=needed.quantize(D(1).scaleb(-source.market.quantity_decimals),rounding=ROUND_UP)
-    # One extra source precision unit covers destination rounding down.
-    if amount>preferred:
-        amount+=D(1).scaleb(-source.market.quantity_decimals)
-    return min(held,amount)
-
-
-def entry_scenario(snapshot, recent_return, event, config, momentum_seconds=3600):
-    """Linear continuation of recent-window return, scaled to the chosen duration.
-
-    This intentionally simple sensitivity scenario is neither a forecast nor
-    evidence of second-level movement. Kraken strategy samples are completed one-minute closes.
-    """
-    seconds=config.get('profit_horizon_seconds',3600)
-    assumed_return=max(D(0),recent_return)*D(seconds)/D(momentum_seconds)
-    q=D(event['quantity'])
-    hypothetical_net=q*snapshot.bid*(1+assumed_return)*(1-D(config['slippage_rate']))*(1-D(config['fee_rate']))
-    profit=hypothetical_net-D(event['notional'])-D(event['fee'])
-    baseline=q*snapshot.bid*(1-D(config['slippage_rate']))*(1-D(config['fee_rate']))
-    required_return=(D(event['notional'])+D(event['fee'])+D(config['target_profit_usd']))/baseline-1
-    return dict(horizon_seconds=seconds,observed_momentum_return=str(recent_return),momentum_window_seconds=momentum_seconds,
-                assumed_horizon_return=str(assumed_return),net_profit_usd=str(profit),
-                required_price_rise=str(required_return),
-                method='Linear scaling of nonnegative recent-window return by horizon / momentum_window_seconds; not a forecast.',
-                data_limit='Completed trend samples and 10-second target checks cannot measure or execute a one-second opportunity.')
-
-
 def pct(value):
     return f'{value*100:+.3f}%'
 
@@ -104,126 +65,73 @@ def common_checks(state,updated,candle,config,now,paused,running):
 
 
 def evaluate(state,snapshots,config,now,paused=False,running=True):
-    """Never mutate inputs. Readiness is criteria completion, not a probability."""
+    """Independent exits precede evidence-gated entries. No atomic rotation."""
+    from .evidence import history_evidence
     candle=validate_market_data(snapshots,config,now)
     updated=risk_state(state,snapshots,config,now)
     common=common_checks(state,updated,candle,config,now,paused,running)
-    c={**config,'_snapshots':snapshots}
-    prepared={s:adaptive_signal(value,state,now) for s,value in snapshots.items()}
-    signals={s:value[0] for s,value in prepared.items()}
-    windows={s:value[1] for s,value in prepared.items()}
+    prepared={symbol:adaptive_signal(snap,state,now) for symbol,snap in snapshots.items()}
+    windows={symbol:value[1] for symbol,value in prepared.items()}
     candidates=[]
-
-    def target_checks(target):
-        sig=signals[target]
-        spread=snapshots[target].spread
-        max_spread=D(c['max_spread'])
-        return [minimum('Destination trend gain' if snapshots[target].bar_seconds==60 else 'Destination 4h gain',sig.change,D(c['entry_return'])),
-                minimum('Destination recent gain' if snapshots[target].bar_seconds==60 else 'Destination 1h gain',sig.recent,D(c['min_recent_return'])),
-                check('Destination spread',pct(spread),'≤ '+pct(max_spread),spread<=max_spread,
-                      100 if spread<=max_spread else max_spread/spread*100)]
-
-    def finish(label,checks,trial,events,error):
-        checks.append(check('Order / balance limits',error or 'Order simulation passed',
-                            'Minimums, size, liquidity, reserve, allocation',error is None))
+    def finish(label,checks,trial,events,error,details=None,kind='entry'):
+        checks.append(check('Order / balance limits',error or 'Simulation passed','Executable order with valid account constraints',error is None))
         for event in events:
-            if event['kind']=='paper_fill':
-                event['decision_context'] = dict(evaluated_at=now, route=label, signal_windows=windows,
-                    settings={k:v for k,v in config.items() if not k.startswith('_')},
-                    checks=copy.deepcopy(checks),
-                    signals={key:{name:str(getattr(sig,name)) for name in ('change','recent','previous','volatility')} for key,sig in signals.items()},
-                    quotes={key:dict(bid=str(snap.bid),ask=str(snap.ask),observed_at=snap.observed_at) for key,snap in snapshots.items()},
-                    equity_before=str(equity(state,snapshots)), equity_after=trial['equity'] if trial else None)
-        scenario_details=next((event.get('profit_scenario') for event in events if event.get('profit_scenario')),None)
-        ready=all(item['passed'] for item in checks)
-        candidates.append(dict(label=label,checks=checks,ready=ready,
-                               readiness=round(sum(item['passed'] for item in checks)/len(checks)*100),
-                               state=trial,events=events,profit_scenario=scenario_details))
-
-    # Same deterministic priority for reporting and automatic execution.
-    for source in sorted(state['positions']):
-        source_sig=signals[source]
-        holding=state['positions'][source]
-        net=D(holding['quantity'])*snapshots[source].bid*(1-D(c['slippage_rate']))*(1-D(c['fee_rate']))
-        net_gain=net/D(holding['cost'])-1 if D(holding['cost'])>0 else D(0)
-        slowdown=source_sig.previous-source_sig.recent
-        targets=sorted((s for s in c['symbols'] if s!=source),key=lambda s:signals[s].volatility)
-        for target in targets:
-            threshold=float(c['volatility_ratio'])*source_sig.volatility
-            ratio=D(str(signals[target].volatility/source_sig.volatility)) if source_sig.volatility>0 else None
-            quiet=signals[target].volatility<threshold
-            checks=[
-                minimum('Source trend gain' if snapshots[source].bar_seconds==60 else 'Source 4h gain',source_sig.change,D(c['take_profit_return'])),
-                minimum('Source net profit',net_gain,D(0),strict=True),
-                minimum('Momentum slowdown',slowdown,D(c['slowdown_margin']),strict=D(c['slowdown_margin'])==0),
-                check('Destination / source volatility',pct(ratio) if ratio is not None else 'Source volatility is zero',
-                      '< '+pct(D(c['volatility_ratio'])),quiet,
-                      100 if quiet else (D(c['volatility_ratio'])/ratio*100 if ratio else 0)),
-            ]+target_checks(target)+copy.deepcopy(common)
-            trial=copy.deepcopy(updated)
-            events=[]
-            error=None
-            try:
-                amount=rotation_quantity(holding,snapshots[source],snapshots[target],c)
-                checks.append(check('Rotation size',f'{amount} {source} ({amount/D(holding["quantity"])*100:.2f}% of holding)',
-                    'Preferred slice; minimum-size adjustment enabled' if c.get('resize_minimum_orders',True) else 'Exact configured slice',True))
-                before=D(trial['cash'])
-                sold=fill(trial,snapshots[source],'sell',amount,c)
-                gain=D(sold['realized_pnl'])
-                target_profit=D(c['target_profit_usd'])
-                checks.append(check('Net profit on sold portion',f'${gain:.4f}',f'≥ ${target_profit:.2f} after entry/exit costs',gain>=target_profit, gain/target_profit*100))
-                proceeds=D(trial['cash'])-before
-                buy_price=snapshots[target].ask*(1+D(c['slippage_rate']))
-                bought=fill(trial,snapshots[target],'buy',proceeds/(buy_price*(1+D(c['fee_rate']))),c)
-                # Rotation also pays a new destination purchase fee.
-                gain-=D(bought['fee'])
-                checks[-1]=check('Net profit on sold portion',f'${gain:.4f}',f'≥ ${target_profit:.2f} including new purchase fee',gain>=target_profit,gain/target_profit*100)
-                reason=f'Automatic rotation {source} → {target}: all required checks passed'
-                sold['reason']=bought['reason']=reason
-                sold['origin']=bought['origin']='automatic'
-                events=[sold,bought,dict(kind='decision',reason=reason)]
-                trial['last_trade']=now
-                trial['equity']=str(equity(trial,snapshots))
-            except ValueError as exc:
-                error=str(exc)
-                trial=None
-            finish(f'{source} → {target}',checks,trial,events,error)
-
-    for target in sorted((s for s in c['symbols'] if s not in state['positions']),key=lambda s:(-signals[s].change,s)):
-        checks=target_checks(target)+copy.deepcopy(common)
-        trial=copy.deepcopy(updated)
-        error=None
-        events=[]
+            event.update(origin='automatic',decision_context=dict(evaluated_at=now,route=label,settings=config,
+                signal_windows=windows,checks=copy.deepcopy(checks),evidence=details,
+                equity_before=str(equity(state,snapshots)),equity_after=str(equity(trial,snapshots)) if trial else None))
+        candidates.append(dict(label=label,checks=checks,ready=all(c['passed'] for c in checks),
+            readiness=round(sum(c['passed'] for c in checks)/len(checks)*100),state=trial,events=events,
+            profit_scenario=details,route_type=kind))
+    for symbol,holding in sorted(state['positions'].items()):
+        snap=snapshots[symbol];held=D(holding['quantity']);cost=D(holding['cost'])
+        net=held*snap.bid*(1-D(config['slippage_rate']))*(1-D(config['fee_rate']))-cost
+        opened=holding.get('opened_at');age=now-opened if opened is not None else None
+        trigger=('risk_halt' if updated['halted'] or updated['daily_halted'] else
+                 'stop_loss' if net<=-cost*D(config['stop_loss_fraction']) else
+                 'holding_deadline' if age is not None and age>=config['profit_horizon_seconds'] else
+                 'profit_target' if net>=D(config['target_profit_usd']) else None)
+        checks=[copy.deepcopy(item) for item in common if item['label'] not in ('Loss limits','Cooldown')]
+        checks.append(check('Exit condition',trigger or f'Net ${net:.4f}; age {age if age is not None else "unknown"}s',
+            'Profit target, stop, holding deadline or account risk halt',trigger is not None))
+        trial=copy.deepcopy(updated);events=[];error=None
         try:
-            price=snapshots[target].ask*(1+D(c['slippage_rate']))
-            budget=min(D(c['max_order_usd']),
-                       (D(trial['cash'])-D(c['cash_reserve_usd']))/(1+D(c['fee_rate'])),
-                       equity(trial,snapshots)*D(c['max_allocation'])/(1+D(c['fee_rate'])))
-            event=fill(trial,snapshots[target],'buy',budget/price,c)
-            # A historical scenario is a cost hurdle, never a forecast or guaranteed gain.
-            scenario_details=entry_scenario(snapshots[target],signals[target].recent,event,c,signals[target].momentum_seconds)
-            event['profit_scenario']=scenario_details
-            scenario=D(scenario_details['net_profit_usd'])
-            goal=D(c['target_profit_usd'])
-            checks.append(check('Entry profit scenario',f'${scenario:.4f}',f'≥ ${goal:.2f} over {c.get("profit_horizon_seconds",3600)}s (hypothetical)',scenario>=goal,scenario/goal*100))
-            event['reason']='Automatic initial entry: all required checks passed'
-            event['origin']='automatic'
-            trial['last_trade']=now
-            trial['equity']=str(equity(trial,snapshots))
-            events=[event,dict(kind='decision',reason=event['reason'])]
-        except ValueError as exc:
-            error=str(exc)
-            trial=None
-        finish(f'Buy {target}',checks,trial,events,error)
-    if not candidates:
-        finish('No available route',copy.deepcopy(common),None,[],'No destination coin available')
-    chosen=next((i for i,value in enumerate(candidates) if value['ready']),None)
-    best=candidates[chosen] if chosen is not None else max(candidates,key=lambda value:value['readiness'])
-    return dict(generated_at=now,candle=candle,candidates=candidates,chosen=chosen,best=best,risk_state=updated,signal_windows=windows)
+            event=fill(trial,snap,'sell',held,{**config,'_snapshots':snapshots,'_exit':True,'_now':now})
+            event.update(reason='Sell to USD: '+str(trigger),exit_reason=trigger,holding_seconds=age)
+            trial['last_trade']=now;trial['equity']=str(equity(trial,snapshots));events=[event]
+        except ValueError as exc: error=str(exc);trial=None
+        finish(f'Sell {symbol} → USD',checks,trial,events,error,kind='exit')
+    for symbol in sorted(s for s in config['symbols'] if s not in state['positions']):
+        snap=snapshots[symbol];sig=prepared[symbol][0]
+        conditions=[minimum('Destination trend gain',sig.change,D(config['entry_return'])),
+                    minimum('Destination recent gain',sig.recent,D(config['min_recent_return'])),
+                    minimum('Positive recent momentum',sig.recent,D(0),strict=True)]
+        score=sum(c['passed'] for c in conditions)/len(conditions)
+        checks=copy.deepcopy(common)+[check('Entry signal score',f'{score:.3f}',f'>= {config["entry_score_min"]}',score>=float(config['entry_score_min']))]
+        details=history_evidence(snap,config,windows[symbol]['trend_seconds'])
+        details['signal_checks']=conditions
+        checks.append(check('Historical evidence',details['status']+': '+details['reason'],'Sufficient chronological validation and positive lower mean',details['status']=='supported'))
+        trial=copy.deepcopy(updated);events=[];error=None
+        try:
+            price=snap.ask*(1+D(config['slippage_rate']))
+            budget=min(D(config['max_order_usd']),(D(trial['cash'])-D(config['cash_reserve_usd']))/(1+D(config['fee_rate'])),equity(trial,snapshots)*D(config['max_allocation'])/(1+D(config['fee_rate'])))
+            event=fill(trial,snap,'buy',budget/price,{**config,'_snapshots':snapshots,'_now':now})
+            details=history_evidence(snap,{**config,'max_order_usd':event['notional']},windows[symbol]['trend_seconds'])
+            details['signal_checks']=conditions
+            details['order_notional']=event['notional']
+            checks[-1]=check('Historical evidence',details['status']+': '+details['reason'],'Sufficient chronological validation and positive lower mean',details['status']=='supported')
+            event['reason']='Entry: signal score and chronological historical evidence passed'
+            trial['last_trade']=now;trial['equity']=str(equity(trial,snapshots));events=[event]
+        except ValueError as exc:error=str(exc);trial=None
+        finish(f'Buy {symbol}',checks,trial,events,error,details)
+    priority={'risk_halt':0,'stop_loss':1,'holding_deadline':2,'profit_target':3,None:4}
+    candidates.sort(key=lambda candidate: priority.get(candidate['events'][0].get('exit_reason'),5) if candidate['events'] and candidate['route_type']=='exit' else 5)
+    chosen=next((i for i,c in enumerate(candidates) if c['ready']),None)
+    best=candidates[chosen] if chosen is not None else max(candidates,key=lambda c:c['readiness'])
+    return dict(generated_at=now,candle=candle,signal_windows=windows,candidates=candidates,chosen=chosen,best=best,risk_state=updated)
 
 
 def public_report(report):
     """Only explanation fields cross into the UI; discard executable trial states."""
     return dict(generated_at=report['generated_at'],candle=report['candle'],
                 signal_windows=report['signal_windows'],chosen=report['chosen'],best_label=report['best']['label'],
-                candidates=[{k:value[k] for k in ('label','checks','ready','readiness','profit_scenario')} for value in report['candidates']])
+                candidates=[{k:value[k] for k in ('label','checks','ready','readiness','profit_scenario','route_type')} for value in report['candidates']])

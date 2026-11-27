@@ -20,6 +20,7 @@ class EvaluationTests(unittest.TestCase):
         self.snapshots=demo_snapshots(NOW)
 
     def test_readonly_evaluation_and_execution_choose_the_same_order(self):
+        self.state['positions']['BTC/USD']=dict(quantity='.05',cost='1',opened_at=NOW-100)
         before=copy.deepcopy(self.state)
         report=evaluate(self.state,self.snapshots,self.config,NOW)
         self.assertEqual(self.state,before)

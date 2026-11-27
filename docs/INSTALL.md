@@ -1,3 +1,13 @@
+## Version 0.10.0 redesign
+
+Independent exits to USD can execute immediately for existing holdings if a profit,
+stop, original purchase-age deadline or account risk condition applies. Review the
+new controls before starting. User pause blocks all orders. Reserve minimum is
+$0.10. Horizon now means maximum holding duration; old rotation controls are retired.
+New buys require chronological evidence; initial history is often insufficient.
+Export writes both a .txt report and a sibling complete JSONL/gzip log bundle.
+See README and STRATEGY.md for current rules; older version notes below are historical.
+
 ## Version 0.6.0 controls
 
 Market and decision updates target 10 seconds, subject to network latency. Trend bars remain five minutes. Apply the USD net-profit slider and cooldown (seconds) to change the running trader. Select a metric row or click/hover a slider label for its explanation. Export analysis report saves a .txt file via the file picker; fetch fresh evaluation data first. See the README for cost assumptions and reporting definitions. Prior version instructions below describe historical UI versions.

@@ -15,7 +15,7 @@ DEFAULTS = {
     'entry_return': '0.01', 'take_profit_return': '0.03',
     'min_recent_return': '0', 'slowdown_margin': '0',
     'rotation_fraction': '0.25', 'volatility_ratio': '0.80',
-    'profit_horizon_seconds': 3600, 'resize_minimum_orders': True, 'target_profit_usd': '0.01', 'cooldown_seconds': 10, 'daily_loss_usd': '1',
+    'stop_loss_fraction': '0.02', 'entry_score_min': '0.66', 'evidence_min_samples': 20, 'profit_horizon_seconds': 3600, 'resize_minimum_orders': True, 'target_profit_usd': '0.01', 'cooldown_seconds': 10, 'daily_loss_usd': '1',
     'max_drawdown_fraction': '0.10', 'poll_seconds': 10, 'settings_version': 3,
 }
 
@@ -57,7 +57,7 @@ def validate(c):
         c[key] = str(value)
     for key in ('max_allocation', 'fee_rate', 'slippage_rate', 'max_spread',
                 'entry_return', 'take_profit_return', 'rotation_fraction',
-                'volatility_ratio', 'max_drawdown_fraction'):
+                'volatility_ratio', 'max_drawdown_fraction', 'stop_loss_fraction', 'entry_score_min'):
         value = D(str(c[key]))
         if not value.is_finite() or not 0 < value < 1:
             raise ValueError(f'{key} must be between 0 and 1')
@@ -75,6 +75,10 @@ def validate(c):
     horizon=c.get('profit_horizon_seconds',3600)
     if type(horizon) is not int or not 1 <= horizon <= 86400:
         raise ValueError('profit_horizon_seconds must be an integer from 1 to 86400')
+    if type(c['evidence_min_samples']) is not int or c['evidence_min_samples']<20:
+        raise ValueError('evidence_min_samples must be an integer >=20')
+    if D(c['cash_reserve_usd'])<D('.10'):
+        raise ValueError('Cash reserve must be at least $0.10')
     if c['poll_seconds'] < 10:
         raise ValueError('poll_seconds must be at least 10')
 
@@ -162,7 +166,7 @@ def fill(state, s, side, desired_quantity, c):
     fee = cost * D(c['fee_rate'])
     if q <= 0 or q < s.market.minimum_quantity or cost < s.market.minimum_cost:
         raise ValueError(f'{s.market.symbol}: requested slice below exchange minimum; skipped')
-    if cost > D(c['max_order_usd']):
+    if cost > D(c['max_order_usd']) and not (side=='sell' and c.get('_exit')):
         raise ValueError('Order exceeds configured dollar limit')
     if q > (s.ask_quantity if side == 'buy' else s.bid_quantity):
         raise ValueError('Insufficient displayed top-of-book liquidity')
@@ -179,7 +183,7 @@ def fill(state, s, side, desired_quantity, c):
             raise ValueError('Coin allocation limit would be breached')
         if s.market.symbol not in positions and len(positions) >= c['max_positions']:
             raise ValueError('Position count limit')
-        positions[s.market.symbol] = dict(quantity=str(after), cost=str(D(old['cost']) + cost + fee))
+        positions[s.market.symbol] = dict(quantity=str(after), cost=str(D(old['cost']) + cost + fee),opened_at=old.get('opened_at',c.get('_now')),position_id=old.get('position_id',f'{s.market.symbol}:{c.get("_now")}'))
         state['cash'] = str(D(state['cash']) - cost - fee)
     else:
         old = positions[s.market.symbol]
@@ -193,18 +197,18 @@ def fill(state, s, side, desired_quantity, c):
         if held == q:
             del positions[s.market.symbol]
         else:
-            positions[s.market.symbol] = dict(quantity=str(held - q), cost=str(D(old['cost']) - basis))
+            positions[s.market.symbol] = {**old,'quantity':str(held-q),'cost':str(D(old['cost'])-basis)}
     state['fees'] = str(D(state['fees']) + fee)
     return dict(kind='paper_fill', symbol=s.market.symbol, side=side,
                 quantity=str(q), price=str(price), fee=str(fee), notional=str(cost),
                 realized_pnl=str(realized) if realized is not None else None,
-                cash_after=state['cash'])
+                cash_after=state['cash'],position_id=positions.get(s.market.symbol,old if side=='sell' else {}).get('position_id'),allocated_cost=str(basis) if side=='sell' else None)
 
 
-def step(state, snapshots, config, now):
+def step(state, snapshots, config, now, report=None):
     """Execute exactly the plan exposed by the evaluation panel."""
     from .evaluation import evaluate
-    report = evaluate(state, snapshots, config, now)
+    report = report or evaluate(state, snapshots, config, now)
     updated = report['risk_state']
     if report['chosen'] is not None:
         plan = report['candidates'][report['chosen']]

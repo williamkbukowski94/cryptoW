@@ -27,6 +27,8 @@ class Snapshot:
     observed_at: float
     candles: tuple[tuple[int, Decimal], ...]
     bar_seconds: int = 300
+    history_revision: int = 0
+    history_limit: int = 10080
 
     @property
     def mid(self):

@@ -1,13 +1,24 @@
-# cryptoW 0.9.0
+# cryptoW 0.10.0
 
-Includes the 1-second to 24-hour profit-scenario slider from 0.8.0, plus adaptive shorter strategy signals:
+Strategy redesign: remove unsupported price extrapolation and atomic rotations.
+Add independent sell-to-USD profit, stop, holding-deadline and account-risk exits.
+Entry loss halts permit exits; explicit pause still blocks everything. Full exits
+can exceed the entry dollar cap, bounded by holdings and execution constraints.
 
-- Fetch completed one-minute strategy bars; 12 minutes of historical data is enough to start evaluating immediately.
-- Start with a 12-minute trend/volatility window and grow to 60 minutes over the next 48 minutes, capped by available bars. Persist the strategy start time across restarts.
-- Compare the recent and previous halves (6–30 minutes each) for momentum and slowdown. Display/report actual windows and use neutral trend/recent slider labels.
-- Scale the entry sensitivity scenario by the actual measured recent-half duration rather than an assumed hour. Export the horizon, assumed movement, required gain, window lengths and profit estimate.
-- Keep ten-second target scheduling, minimum-order resizing, fee/slippage controls, actual sold-portion profit and account safeguards. Five-minute chart derivatives are unchanged.
+Add saved USD reserve down to $0.10, net-loss percentage and entry score controls.
+Repurpose the horizon as maximum holding time. Preserve earlier settings/history;
+old rotation controls are inactive. Old holdings can be due for immediate exit.
 
-The app already has access to historical prices; hourly data never required waiting an hour after opening. Shorter signals are more responsive but have not been demonstrated to be profitable. The horizon is hypothetical, not a profit deadline, validated forecast or forced-exit timer. Existing thresholds and paper balances/history are preserved.
+Require chronological non-overlapping historical replay evidence for new entries,
+with at least 20 total and 10 validation episodes, positive training mean and
+positive approximate validation lower mean. Export sample counts, episodes,
+win-rate uncertainty, wins/losses and drawdown. Insufficient evidence blocks buys;
+initial public history often is insufficient. This screen does not establish a
+validated advantage and repeated tuning invalidates holdout independence.
 
-Close cryptoW, install this .deb, reopen and Start paper trader. Inspect the window and blockers, apply settings deliberately and export reports after the multi-day trial.
+Persist market history/revisions and every recorded runner or fresh GUI evaluation,
+plus manual evaluations, skips, errors, pauses, session starts/stops. Export full
+compact JSONL and gzip companions with shared references, schema, checksums and
+numbered chunks alongside the rich .txt report. No older missing metrics invented.
+
+Paper only. Close the old app, install the .deb, reopen, review settings, and Start.

@@ -18,8 +18,7 @@ class EngineTests(unittest.TestCase):
         self.state = initial_state(self.c)
 
     def test_initial_fill_charges_fee_and_respects_budget(self):
-        events = step(self.state, self.s, self.c, NOW)
-        event = events[0]
+        event = fill(self.state,self.s['BTC/USD'],'buy',D('0.05'),{**self.c,'_snapshots':self.s,'_now':NOW})
         self.assertEqual(event['kind'], 'paper_fill')
         self.assertEqual(D(event['fee']), D(event['notional']) * D('.008'))
         self.assertEqual(D(self.state['cash']), D('20') - D(event['notional']) - D(event['fee']))
@@ -138,40 +137,23 @@ class EngineTests(unittest.TestCase):
         self.state['positions']['BTC/USD'] = {'quantity': '.05', 'cost':'4'}
         self.state['cash'] = '16'
 
-    def test_rotation_moves_only_requested_slice(self):
+    def test_exit_sells_to_usd_without_destination(self):
         self.rotation_setup()
         events = step(self.state, self.s, self.c, NOW)
-        self.assertEqual([e['side'] for e in events if e['kind']=='paper_fill'], ['sell','buy'])
-        self.assertEqual(D(self.state['positions']['BTC/USD']['quantity']), D('.0375'))
-        self.assertIn('ETH/USD', self.state['positions'])
+        self.assertEqual([e['side'] for e in events if e['kind']=='paper_fill'], ['sell'])
+        self.assertNotIn('BTC/USD',self.state['positions'])
+        self.assertNotIn('ETH/USD',self.state['positions'])
 
-    def test_rotation_target_counts_new_purchase_fee(self):
-        from rotator.evaluation import evaluate
-        self.rotation_setup()
-        report=evaluate(self.state,self.s,self.c,NOW)
-        plan=report['candidates'][report['chosen']]
-        sold,bought=plan['events'][:2]
-        after_fee=D(sold['realized_pnl'])-D(bought['fee'])
-        self.c['target_profit_usd']=str(after_fee+D('.000001'))
-        blocked=evaluate(self.state,self.s,self.c,NOW)
-        same=next(c for c in blocked['candidates'] if c['label']==plan['label'])
-        self.assertFalse(same['ready'])
-        self.assertTrue(any(c['label']=='Net profit on sold portion' and not c['passed'] for c in same['checks']))
-        self.c['target_profit_usd']=str(after_fee)
-        allowed=evaluate(self.state,self.s,self.c,NOW)
-        same=next(c for c in allowed['candidates'] if c['label']==plan['label'])
-        self.assertTrue(same['ready'])
 
-    def test_failed_second_leg_rolls_back_paper_rotation(self):
+    def test_bad_destination_cannot_undo_completed_exit(self):
         self.rotation_setup()
         snap = self.s['ETH/USD']
         self.s['ETH/USD'] = replace(snap, market=replace(snap.market, minimum_quantity=D('100')))
         before = copy.deepcopy(self.state)
         events = step(self.state, self.s, self.c, NOW)
-        self.assertEqual(events[0]['kind'], 'skip')
-        self.assertEqual(self.state['cash'], before['cash'])
-        self.assertEqual(self.state['positions'], before['positions'])
-        self.assertEqual(self.state['fees'], '0')
+        self.assertEqual(events[0]['side'],'sell')
+        self.assertGreater(D(self.state['cash']),D(before['cash']))
+        self.assertNotIn('BTC/USD',self.state['positions'])
 
     def test_new_five_minute_candle_is_evaluated(self):
         self.c['fee_rate']='.001'  # Fixture opportunity covers the new entry cost hurdle.
@@ -180,8 +162,8 @@ class EngineTests(unittest.TestCase):
         later = {name: replace(s, observed_at=NOW+300,
                  candles=tuple((t+300,p) for t,p in s.candles)) for name,s in self.s.items()}
         events = step(self.state,later,self.c,NOW+300)
-        self.assertEqual(events[0]['kind'],'paper_fill')
-        self.assertEqual(len(self.state['positions']),2)
+        self.assertEqual(events[0]['kind'],'skip')
+        self.assertEqual(self.state['last_evaluation'],NOW+300)
 
     def test_signal_retains_four_hour_and_hour_windows(self):
         snap = self.s['BTC/USD']

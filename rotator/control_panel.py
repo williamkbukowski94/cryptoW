@@ -21,24 +21,27 @@ RED='#ff8796'
 BLUE='#7ba9ff'
 
 SLIDERS=(
-    ('fee_rate','Assumed exchange fee per side',.01,1,.01),
-    ('slippage_rate','Assumed slippage per side',.01,1,.01),
-    ('profit_horizon_seconds','Profit scenario horizon (seconds)',1,86400,1),
-    ('target_profit_usd','Minimum net profit (USD)',.01,1,.01),
-    ('entry_return','Buy: minimum trend rise',.1,15,.1),
-    ('min_recent_return','Buy: minimum recent rise',-5,5,.1),
-    ('take_profit_return','Rotate: minimum trend rise',.1,20,.1),
-    ('slowdown_margin','Rotate: minimum slowdown',0,5,.1),
-    ('volatility_ratio','New coin volatility / old coin',10,99,1),
-    ('max_spread','Maximum bid–ask gap',.05,2,.05),
-    ('rotation_fraction','Percentage of holding to sell',5,95,1),
-    ('cooldown_seconds','Minimum time between trades (s)',10,14400,10),
+ ('cash_reserve_usd','Minimum USD cash reserve',.10,19,.10),
+ ('fee_rate','Assumed fee per side',.01,1,.01),
+ ('slippage_rate','Assumed slippage per side',.01,1,.01),
+ ('profit_horizon_seconds','Maximum holding time (seconds)',1,86400,1),
+ ('target_profit_usd','Net profit exit target (USD)',.01,1,.01),
+ ('stop_loss_fraction','Maximum position net loss',.1,10,.1),
+ ('entry_score_min','Minimum entry signal score',.01,99,1),
+ ('entry_return','Buy: minimum trend rise',.1,15,.1),
+ ('min_recent_return','Buy: minimum recent rise',-5,5,.1),
+ ('max_spread','Maximum bid–ask gap',.05,2,.05),
+ ('cooldown_seconds','Minimum time between buys (s)',10,14400,10),
 )
+
 HELP={
- 'profit_horizon_seconds':'Hypothetical time allowed to earn the target: 1 second to 24 hours. The recent-window percentage rise is scaled linearly by this duration, then fees, spread and slippage are deducted. Longer durations can allow more entries, but this is not a forecast. Strategy bars are one-minute; checks target 10 seconds. Does not force an exit or guarantee profit by a deadline. Type exact seconds in the box (3600 = 1 hour; 86400 = 24 hours).',
+ 'cash_reserve_usd':'Cash automatic purchases must leave untouched. Minimum $0.10. Fees are included before checking the reserve.',
+ 'stop_loss_fraction':'Exit to USD when estimated proceeds after selling costs are below fee-inclusive purchase cost by this percentage. Execution may be delayed or blocked by market constraints; not a guaranteed loss cap.',
+ 'entry_score_min':'Fraction of three signals passing: trend threshold, recent threshold and strictly positive recent momentum. Historical evidence is a separate mandatory gate.',
+ 'profit_horizon_seconds':'Maximum time held before attempting to sell to USD. Also the historical replay holding deadline. Available prices are one-minute: sub-minute horizons cannot support historical entry evidence. Exits run on the next valid evaluation; this is not a guaranteed execution deadline.',
  'fee_rate':'Simulation fee charged on each buy and sell, in percent. Enter your verified Kraken spot/API taker fee tier; this app cannot read your account fees. Do not lower it merely to make trades pass.',
  'slippage_rate':'Extra adverse price movement assumed on each buy and sell, in percent, in addition to the observed spread and exchange fee. This is an estimate, not a measured fill.',
- 'target_profit_usd':'USD profit required on the portion sold, after its allocated purchase cost and selling costs, plus the new purchase fee when rotating. Higher means fewer qualifying sales. New buys scale the recent-window gain over the chosen horizon to check costs; this is not a prediction.',
+ 'target_profit_usd':'Sell the entire holding to USD when estimated net proceeds exceed remaining fee-inclusive cost by this USD amount. Entry evidence replays this same exit rule with normalized order size; no future price extrapolation is used.',
  'entry_return':'New coin price change over the adaptive 12–60 minute window (see evaluation summary). Raising this requires a stronger sustained rise before buying.',
  'min_recent_return':'New coin price change over the recent half of the adaptive window (6–30 minutes). Raising this requires stronger recent momentum. Negative values allow a recent decline.',
  'take_profit_return':'Held coin price change over the adaptive 12–60 minute window, not your personal profit. Raising this delays rotation until a larger market rise.',
@@ -49,6 +52,9 @@ HELP={
  'cooldown_seconds':'Minimum seconds after any fill before another automatic trade. 10 seconds permits frequent checks, but other filters and network delays can prevent a trade.',
 }
 METRIC_HELP={
+ 'Historical evidence':'Chronological non-overlapping historical episodes, including losses and modeled costs. At least 20 total and 10 held-out episodes; positive training mean and positive approximate validation lower mean required. Repeated tuning compromises holdout independence.',
+ 'Exit condition':'Independent sell to USD for profit target, net loss, holding deadline or risk halt. Exits bypass entry cooldown and entry loss halt, but still require fresh data and executable orders.',
+ 'Entry signal score':HELP['entry_score_min'],
  'profit_horizon_seconds':'Hypothetical time allowed to earn the target: 1 second to 24 hours. The recent-window percentage rise is scaled linearly by this duration, then fees, spread and slippage are deducted. Longer durations can allow more entries, but this is not a forecast. Strategy bars are one-minute; checks target 10 seconds. Does not force an exit or guarantee profit by a deadline. Type exact seconds in the box (3600 = 1 hour; 86400 = 24 hours).',
  'fee_rate':'Simulation fee charged on each buy and sell, in percent. Enter your verified Kraken spot/API taker fee tier; this app cannot read your account fees. Do not lower it merely to make trades pass.',
  'slippage_rate':'Extra adverse price movement assumed on each buy and sell, in percent, in addition to the observed spread and exchange fee. This is an estimate, not a measured fill.',
@@ -69,12 +75,12 @@ METRIC_HELP={
 }
 
 def slider_value(key,value):
-    return float(value) if key in ('cooldown_seconds','target_profit_usd','profit_horizon_seconds') else float(value)*100
+    return float(value) if key in ('cooldown_seconds','target_profit_usd','profit_horizon_seconds','cash_reserve_usd') else float(value)*100
 
 def slider_text(key,value):
     if key=='profit_horizon_seconds':
         return f'{value:g} s' if value<60 else (f'{value/60:.1f} min' if value<3600 else f'{value/3600:.2f} h')
-    return f'{value:g} s' if key=='cooldown_seconds' else (f'${value:.2f}' if key=='target_profit_usd' else f'{value:.2f}%')
+    return f'{value:g} s' if key=='cooldown_seconds' else (f'${value:.2f}' if key in ('target_profit_usd','cash_reserve_usd') else f'{value:.2f}%')
 
 class Controls:
     def __init__(self,owner,parent,manual_parent):
@@ -139,7 +145,7 @@ class Controls:
             badge.pack(side='right',padx=(0,4))
             self.slider_status[key]=badge
         self.resize_minimum=tk.BooleanVar(value=owner.config.get('resize_minimum_orders',True))
-        tk.Checkbutton(parent,text='Allow larger rotation slices to meet exchange minimums',variable=self.resize_minimum,command=lambda:self.changed('rotation_fraction'),bg=PANEL,fg=TEXT,selectcolor=PANEL,activebackground=PANEL,activeforeground=TEXT).pack(anchor='w',padx=12)
+        owner.label(parent,'Independent USD exits · historical evidence required for buys',fg=MUTED,size=8).pack(anchor='w',padx=12)
         bottom=tk.Frame(parent,bg=PANEL)
         bottom.pack(fill='x',padx=12,pady=7)
         self.apply_button=owner.button(bottom,'Apply thresholds',self.apply)
@@ -149,7 +155,7 @@ class Controls:
         self.initializing=False
         self.slider_vars['profit_horizon_seconds'].trace_add('write',self.horizon_changed)
         self.build_manual(manual_parent)
-        owner.button(manual_parent,'Export analysis report (.txt)',self.export_report).pack(anchor='w',padx=12,pady=8)
+        owner.button(manual_parent,'Export analysis + complete AI log',self.export_report).pack(anchor='w',padx=12,pady=8)
         owner.label(manual_parent,'Includes all fills, recorded decision metrics and current account outcome. No credentials.',fg=MUTED,size=8,wraplength=600).pack(anchor='w',padx=12,pady=(0,12))
 
     def build_manual(self,parent):
@@ -186,7 +192,7 @@ class Controls:
         horizon=self.slider_vars['profit_horizon_seconds'].get()
         if not horizon.is_integer() or not 1<=horizon<=86400:
             raise ValueError('Horizon must be a whole number from 1 to 86400 seconds')
-        return {'resize_minimum_orders':self.resize_minimum.get(),**{key:(int(v.get()) if key in ('cooldown_seconds','profit_horizon_seconds') else str(Decimal(str(v.get()))/(1 if key=='target_profit_usd' else 100))) for key,v in self.slider_vars.items()}}
+        return {**{key:self.owner.config[key] for key in __import__('rotator.storage',fromlist=['THRESHOLD_KEYS']).THRESHOLD_KEYS},**{key:(int(v.get()) if key in ('cooldown_seconds','profit_horizon_seconds') else str(Decimal(str(v.get()))/(1 if key in ('target_profit_usd','cash_reserve_usd') else 100))) for key,v in self.slider_vars.items()}}
 
     def changed(self,key):
         if self.initializing:
@@ -243,18 +249,23 @@ class Controls:
             self.evaluation_busy=False
             self.evaluate_button.config(state='normal',text='Evaluate now')
             if 'error' in value:
+                from .telemetry import record
+                with self.owner.db:record(self.owner.db,dict(time=time.time(),source='gui_preview',status='error',error=value['error']))
                 self.snapshots=None
                 self.summary.config(text='Evaluation unavailable: '+value['error'],fg=RED)
                 self.table.delete(*self.table.get_children())
                 for badge in self.slider_status.values():
                     badge.config(text='—',fg=MUTED)
             else:
-                self.snapshots=value['snapshots']
+                from .telemetry import remember_bars
+                self.snapshots=remember_bars(self.owner.db,value['snapshots'],self.owner.config)
         else:
             self.manual_busy=False
             self.preview_button.config(state='normal')
             self.place_button.config(state='normal')
             if 'error' in value:
+                from .telemetry import record
+                with self.owner.db:record(self.owner.db,dict(time=time.time(),source='manual_order_attempt',status='error',error=value['error']))
                 self.manual_status.config(text='Order blocked: '+value['error'],fg=RED)
             else:
                 event=value['event']
@@ -270,6 +281,13 @@ class Controls:
         config={**self.owner.config,**self.pending()} if self.dirty else self.owner.config
         try:
             report=evaluate(state,self.snapshots,config,now,paused=paused,running=running)
+            stamp=max(s.observed_at for s in self.snapshots.values())
+            if getattr(self,'logged_stamp',None)!=stamp:
+                from .telemetry import record,market_record
+                from .evaluation import public_report
+                with self.owner.db:
+                    record(self.owner.db,dict(time=now,source='gui_preview',status='evaluated',committed=False,settings=config,before=state,market=market_record(self.snapshots),result=public_report(report),unsaved=self.dirty))
+                self.logged_stamp=stamp
             options=['Best available']+[value['label'] for value in report['candidates']]
             self.route_selector.configure(values=options)
             choice=self.route.get()
@@ -334,6 +352,8 @@ class Controls:
             if path:
                 from pathlib import Path
                 Path(path).write_text(report,encoding='utf-8')
+                from .telemetry import export_bundle
+                export_bundle(self.owner.db,Path(path).with_name(Path(path).stem+'-logs-'+str(int(time.time()))),report)
                 self.manual_status.config(text='Analysis report saved: '+path,fg=GREEN)
         except Exception as exc:
             self.manual_status.config(text='Report unavailable: '+str(exc),fg=RED)

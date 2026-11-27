@@ -4,7 +4,7 @@ import unittest
 from rotator.core import DEFAULTS,initial_state,adaptive_signal,check_snapshot,step
 from rotator.exchange import D
 from rotator.__main__ import demo_snapshots
-from rotator.evaluation import evaluate,public_report,entry_scenario
+from rotator.evaluation import evaluate,public_report
 
 NOW=1800000000.0
 
@@ -51,9 +51,9 @@ class AdaptiveTests(unittest.TestCase):
         self.assertEqual(exported['signal_windows']['BTC/USD']['trend_seconds'],720)
         candidate=next(c for c in report['candidates'] if c['label']=='Buy BTC/USD')
         details=candidate['profit_scenario']
-        self.assertEqual(details['momentum_window_seconds'],360)
-        self.assertEqual(D(details['assumed_horizon_return']),D(details['observed_momentum_return'])*10)
-        self.assertTrue(any(c['label']=='Destination trend gain' for c in candidate['checks']))
+        self.assertEqual(details['window_seconds'],720)
+        self.assertEqual(details['status'],'insufficient_evidence')
+        self.assertNotIn('assumed_horizon_return',details)
         step(state,snapshots,c,NOW)
         self.assertEqual(state['signal_started_at'],NOW)
 
