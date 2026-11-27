@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+if (( EUID == 0 )); then
+    if [[ -z "${SUDO_USER:-}" || "$SUDO_USER" == root ]]; then
+        echo 'Open cryptoW from your desktop user account.' >&2
+        exit 1
+    fi
+    exec sudo -H -u "$SUDO_USER" \
+        --preserve-env=DISPLAY,XAUTHORITY,WAYLAND_DISPLAY,XDG_RUNTIME_DIR,DBUS_SESSION_BUS_ADDRESS \
+        -- /usr/bin/cryptoW "$@"
+fi
+exec /usr/bin/python3 /usr/share/cryptow/desktop-entry.py "$@"

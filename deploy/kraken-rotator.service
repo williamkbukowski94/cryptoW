@@ -1,0 +1,19 @@
+[Unit]
+Description=Kraken Rotator (paper trading)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/kraken-rotator
+ExecStart=/usr/bin/python3 -m rotator run --config config.json --db data/paper.sqlite3
+Restart=on-failure
+RestartSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=%h/kraken-rotator
+
+[Install]
+WantedBy=default.target

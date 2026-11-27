@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=cryptoW
+GenericName=Crypto Paper Trading
+Comment=Watch crypto markets and simulate portfolio rotation on Kraken
+Exec=/usr/bin/cryptoW
+Icon=cryptow
+Terminal=false
+Categories=Office;Finance;
+Keywords=crypto;kraken;bitcoin;portfolio;paper;trading;
+StartupNotify=false

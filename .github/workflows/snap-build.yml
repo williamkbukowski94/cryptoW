@@ -1,0 +1,18 @@
+name: Build Snap Store candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  snap:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: snapcore/action-build@v1
+        id: build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cryptow-snap-candidate
+          path: ${{ steps.build.outputs.snap }}

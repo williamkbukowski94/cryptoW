@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+case "$(uname -m)" in
+    x86_64) runtime_triplet=x86_64-linux-gnu ;;
+    aarch64) runtime_triplet=aarch64-linux-gnu ;;
+    *) echo 'Unsupported snap architecture' >&2; exit 1 ;;
+esac
+export PYTHONHOME="$SNAP/usr"
+export PYTHONPATH="$SNAP/lib/cryptow"
+export TCL_LIBRARY="$SNAP/usr/share/tcltk/tcl8.6"
+export TK_LIBRARY="$SNAP/usr/share/tcltk/tk8.6"
+export PYTHONTZPATH="$SNAP/usr/share/zoneinfo"
+export SSL_CERT_FILE="$SNAP/etc/ssl/certs/ca-certificates.crt"
+export LD_LIBRARY_PATH="$SNAP/usr/lib/$runtime_triplet:$SNAP/lib/$runtime_triplet${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$SNAP/usr/bin/python3" "$SNAP/lib/cryptow/desktop-entry.py" "$@"

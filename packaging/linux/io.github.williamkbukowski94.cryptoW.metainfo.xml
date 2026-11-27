@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.williamkbukowski94.cryptoW</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>cryptoW</name>
+  <summary>Watch crypto markets and simulate portfolio rotation</summary>
+  <description>
+    <p>cryptoW is a desktop paper trading application for Kraken spot markets.
+    Watch Bitcoin, Monero, Litecoin, Ethereum and Solana on rolling 24-hour charts,
+    inspect simulated balances, and review a newest-first trade journal.</p>
+    <p>The application starts with simulated funds. This version cannot place
+    real orders, access private Kraken accounts, or withdraw money.</p>
+  </description>
+  <launchable type="desktop-id">io.github.williamkbukowski94.cryptoW.desktop</launchable>
+  <developer id="io.github.williamkbukowski94"><name>williamkbukowski94</name></developer>
+  <url type="homepage">https://github.com/williamkbukowski94/cryptoW</url>
+  <url type="bugtracker">https://github.com/williamkbukowski94/cryptoW/issues</url>
+  <provides><binary>cryptoW</binary></provides>
+  <categories><category>Finance</category><category>Office</category></categories>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="0.3.0" date="2026-11-27"/></releases>
+</component>

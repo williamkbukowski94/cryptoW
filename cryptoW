@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+launcher_path=$(readlink -f -- "${BASH_SOURCE[0]}")
+if (( EUID == 0 )); then
+    if [[ -z "${SUDO_USER:-}" || "$SUDO_USER" == root ]]; then
+        echo 'Launch from your desktop account with cryptoW or sudo cryptoW.' >&2
+        exit 1
+    fi
+    # The dashboard and its database belong to the desktop user, even via sudo.
+    exec sudo -H -u "$SUDO_USER" \
+        --preserve-env=DISPLAY,XAUTHORITY,WAYLAND_DISPLAY,XDG_RUNTIME_DIR,DBUS_SESSION_BUS_ADDRESS \
+        -- "$launcher_path" "$@"
+fi
+project_dir=$(dirname -- "$launcher_path")
+cd "$project_dir"
+exec python3 -m rotator gui --config "$project_dir/config.json" "$@"

@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kraken-rotator"
+version = "0.3.0"
+description = "Exchange-adapter based crypto portfolio rotation paper trader"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+kraken-rotator = "rotator.__main__:main"
+cryptow-desktop = "rotator.desktop:main"
+
+[tool.setuptools.packages.find]
+include = ["rotator*"]

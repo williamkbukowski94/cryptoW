@@ -1,0 +1,27 @@
+{
+  "exchange": "kraken",
+  "mode": "paper",
+  "symbols": [
+    "BTC/USD",
+    "XMR/USD",
+    "LTC/USD",
+    "ETH/USD",
+    "SOL/USD"
+  ],
+  "initial_usd": "20",
+  "max_order_usd": "8",
+  "cash_reserve_usd": "4",
+  "max_positions": 2,
+  "max_allocation": "0.50",
+  "fee_rate": "0.008",
+  "slippage_rate": "0.001",
+  "max_spread": "0.005",
+  "entry_return": "0.01",
+  "take_profit_return": "0.03",
+  "rotation_fraction": "0.25",
+  "volatility_ratio": "0.80",
+  "cooldown_seconds": 14400,
+  "daily_loss_usd": "1",
+  "max_drawdown_fraction": "0.10",
+  "poll_seconds": 900
+}

@@ -1,0 +1,41 @@
+name: cryptow
+title: cryptoW
+version: '0.3.0'
+summary: Kraken crypto market dashboard and paper portfolio trader
+description: |
+  Watch BTC, XMR, LTC, ETH and SOL on rolling 24-hour charts, inspect simulated
+  balances and review a newest-first trade journal. Market quotes update about
+  once per second. This release uses paper funds only and cannot place real
+  orders, access private Kraken accounts or withdraw money.
+base: core24
+grade: devel
+confinement: strict
+platforms:
+  amd64:
+  arm64:
+apps:
+  cryptow:
+    command: bin/cryptow
+    desktop: meta/gui/cryptow.desktop
+    plugs: [network, x11, desktop, desktop-legacy]
+layout:
+  /usr/share/fonts:
+    bind: $SNAP/usr/share/fonts
+  /etc/fonts:
+    bind: $SNAP/etc/fonts
+parts:
+  cryptow:
+    plugin: nil
+    source: .
+    stage-packages:
+      - python3
+      - python3-tk
+      - ca-certificates
+      - fonts-dejavu-core
+      - fontconfig
+      - tzdata
+    override-build: |
+      install -d "$CRAFT_PART_INSTALL/lib/cryptow/rotator" "$CRAFT_PART_INSTALL/bin"
+      cp rotator/*.py "$CRAFT_PART_INSTALL/lib/cryptow/rotator/"
+      install -m 0644 packaging/linux/desktop-entry.py "$CRAFT_PART_INSTALL/lib/cryptow/desktop-entry.py"
+      install -m 0755 packaging/snap/cryptow "$CRAFT_PART_INSTALL/bin/cryptow"

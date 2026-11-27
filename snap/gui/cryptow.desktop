@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=cryptoW
+Comment=Kraken market charts and simulated portfolio trading
+Exec=cryptow
+Icon=${SNAP}/meta/gui/cryptow.svg
+Terminal=false
+Categories=Office;Finance;
+StartupNotify=false
