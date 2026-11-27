@@ -57,8 +57,8 @@ class AdaptiveTests(unittest.TestCase):
         step(state,snapshots,c,NOW)
         self.assertEqual(state['signal_started_at'],NOW)
 
-    def test_short_window_does_not_override_profit_target(self):
+    def test_profit_target_is_exit_only_not_entry_forecast(self):
         c={**DEFAULTS,'target_profit_usd':'100'}
         report=evaluate(initial_state(c),minute_snapshots(13),c,NOW)
-        self.assertIsNone(report['chosen'])
-        self.assertTrue(all(not c['ready'] for c in report['candidates']))
+        self.assertIsNotNone(report['chosen'])
+        self.assertEqual(report['best']['events'][0]['side'],'buy')

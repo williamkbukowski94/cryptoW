@@ -78,23 +78,19 @@ def common_checks(state,updated,candle,config,now,paused,running):
     ]
 
 
-def evidence_gate(details,config):
-    exploratory=(config['mode']=='paper' and config.get('exploratory_paper',False)
-                 and details['status']=='insufficient_evidence')
-    details['entry_basis']='unvalidated_exploration' if exploratory else 'historical_validation'
-    training=details.get('training',{}).get('count',0)
-    validation=details.get('validation',{}).get('count',0)
-    actual=f"{details['status']}; {details.get('samples',0)} total; {validation}/10 validation"
-    if exploratory:
-        actual+='; EXPLORATORY PAPER — unvalidated'
-    return check('Historical evidence',actual+'; '+details['reason'],
-                 'Supported evidence OR explicit paper exploration when insufficient',
-                 details['status']=='supported' or exploratory)
+def history_diagnostics(snapshot,config,window):
+    """Optional diagnostics must never decide eligibility or block on failure."""
+    from .evidence import history_evidence
+    try:
+        details=history_evidence(snapshot,config,window)
+    except Exception as exc:
+        details=dict(status='diagnostic_error',reason=str(exc),samples=0)
+    details.update(entry_basis='current_signals_unvalidated',diagnostic_only=True)
+    return details
 
 
 def evaluate(state,snapshots,config,now,paused=False,running=True):
-    """Independent exits precede evidence-gated entries. No atomic rotation."""
-    from .evidence import history_evidence
+    """Independent exits precede signal-based entries; history is diagnostic only. No atomic rotation."""
     snapshots,alignment=align_market_data(snapshots,config,now)
     candle=alignment['common_bar_open']
     updated=risk_state(state,snapshots,config,now)
@@ -136,20 +132,18 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
                     minimum('Positive recent momentum',sig.recent,D(0),strict=True)]
         score=sum(c['passed'] for c in conditions)/len(conditions)
         checks=copy.deepcopy(common)+[check('Entry signal score',f'{score:.3f}',f'>= {config["entry_score_min"]}',score>=float(config['entry_score_min']))]
-        details=history_evidence(snap,config,windows[symbol]['trend_seconds'])
+        details=history_diagnostics(snap,config,windows[symbol]['trend_seconds'])
         details['signal_checks']=conditions
-        checks.append(evidence_gate(details,config))
         trial=copy.deepcopy(updated);events=[];error=None
         try:
             price=snap.ask*(1+D(config['slippage_rate']))
             budget=min(D(config['max_order_usd']),(D(trial['cash'])-D(config['cash_reserve_usd']))/(1+D(config['fee_rate'])),equity(trial,snapshots)*D(config['max_allocation'])/(1+D(config['fee_rate'])))
             event=fill(trial,snap,'buy',budget/price,{**config,'_snapshots':snapshots,'_now':now})
-            details=history_evidence(snap,{**config,'max_order_usd':event['notional']},windows[symbol]['trend_seconds'])
+            details=history_diagnostics(snap,{**config,'max_order_usd':event['notional']},windows[symbol]['trend_seconds'])
             details['signal_checks']=conditions
             details['order_notional']=event['notional']
-            checks[-1]=evidence_gate(details,config)
             event['entry_basis']=details['entry_basis']
-            event['reason']=('EXPLORATORY PAPER entry: insufficient evidence; signal/account checks passed' if details['entry_basis']=='unvalidated_exploration' else 'Entry: signal score and chronological historical evidence passed')
+            event['reason']='Paper entry: current signal and account checks passed; history is diagnostic only, profitability unvalidated'
             trial['last_trade']=now;trial['equity']=str(equity(trial,snapshots));events=[event]
         except ValueError as exc:error=str(exc);trial=None
         finish(f'Buy {symbol}',checks,trial,events,error,details)

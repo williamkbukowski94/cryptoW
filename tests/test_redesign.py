@@ -71,8 +71,9 @@ class RedesignTests(unittest.TestCase):
     def test_exit_unexecutable_liquidity_never_mutates_holding(self):
         self.holding();self.s['BTC/USD']=replace(self.s['BTC/USD'],bid_quantity=D('.001'))
         before=copy.deepcopy(self.state['positions'])
-        self.assertEqual(step(self.state,self.s,self.c,NOW)[0]['kind'],'skip')
-        self.assertEqual(self.state['positions'],before)
+        events=step(self.state,self.s,self.c,NOW)
+        self.assertFalse(any(e.get('symbol')=='BTC/USD' and e.get('side')=='sell' for e in events))
+        self.assertEqual(self.state['positions']['BTC/USD'],before['BTC/USD'])
 
     def test_history_evidence_is_chronological_and_nonoverlapping(self):
         c={**self.c,'fee_rate':'.0001','slippage_rate':'.0001'}
@@ -87,10 +88,10 @@ class RedesignTests(unittest.TestCase):
         report=history_evidence(historical('-.001',500),self.c)
         self.assertNotEqual(report['status'],'supported')
 
-    def test_small_history_and_subminute_horizons_cannot_authorize_buys(self):
+    def test_small_history_is_diagnostic_only(self):
         for c in (self.c,{**self.c,'profit_horizon_seconds':1}):
             self.assertNotEqual(history_evidence(historical(count=40),c)['status'],'supported')
-        self.assertIsNone(evaluate(self.state,self.s,self.c,NOW)['chosen'])
+        self.assertIsNotNone(evaluate(self.state,self.s,self.c,NOW)['chosen'])
 
     def test_costs_can_turn_historical_support_into_rejection(self):
         snap=historical('.0001')

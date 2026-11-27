@@ -1,3 +1,16 @@
+# Current policy in 0.10.3
+
+Historical evidence never gates entries. Current signal scores, data quality,
+account and execution checks determine eligibility. Insufficient or rejected
+historical diagnostics and diagnostic errors remain in reports but cannot affect
+readiness. All fills use entry_basis=current_signals_unvalidated. The historical
+model is retained for analysis and accumulates data; no automatic tuning or learned
+profit prediction is claimed. Legacy exploratory_paper is ignored. Optional initial
+manual orders use the existing preview/place controls, with exchange/account checks.
+
+Earlier design notes below describe prior versions; any historical-gate requirement
+is superseded by this policy. All independent exits and recording remain active.
+
 # cryptoW 0.10 technical design
 
 ## Objective and boundaries

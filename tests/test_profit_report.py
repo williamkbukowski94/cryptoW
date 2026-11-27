@@ -20,11 +20,11 @@ class ProfitTests(unittest.TestCase):
         self.s=demo_snapshots(NOW)
         self.state=initial_state(self.c)
 
-    def test_dollar_target_rejects_entry_without_mutating_state(self):
+    def test_dollar_target_does_not_forecast_entry_profit(self):
         self.c['target_profit_usd']='100'
         report=evaluate(self.state,self.s,self.c,NOW)
-        self.assertIsNone(report['chosen'])
-        self.assertTrue(any(c['label']=='Historical evidence' and not c['passed'] for c in report['best']['checks']))
+        self.assertIsNotNone(report['chosen'])
+        self.assertFalse(any(c['label']=='Historical evidence' for c in report['best']['checks']))
         self.assertFalse(self.state['positions'])
 
 

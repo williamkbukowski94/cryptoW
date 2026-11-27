@@ -32,6 +32,7 @@ class EvaluationTests(unittest.TestCase):
 
     def test_strict_entry_threshold_blocks_evaluation_and_trade(self):
         self.config['entry_return']='.15'
+        self.config['entry_score_min']='.99'
         report=evaluate(self.state,self.snapshots,self.config,NOW)
         self.assertIsNone(report['chosen'])
         self.assertTrue(all(not value['ready'] for value in report['candidates']))
@@ -53,6 +54,7 @@ class EvaluationTests(unittest.TestCase):
 
     def test_new_hour_threshold_is_used_by_trader(self):
         self.config['min_recent_return']='.05'
+        self.config['entry_score_min']='.99'
         report=evaluate(self.state,self.snapshots,self.config,NOW)
         self.assertIsNone(report['chosen'])
         self.assertEqual(step(self.state,self.snapshots,self.config,NOW)[0]['kind'],'skip')
@@ -119,6 +121,7 @@ class AccountControlsTests(unittest.TestCase):
     def test_thresholds_persist_and_control_the_same_engine(self):
         values={key:self.config[key] for key in THRESHOLD_KEYS}
         values['entry_return']='.15'
+        values['entry_score_min']='.99'
         save_thresholds(self.db,self.config,values)
         actual=effective_config(self.db,self.config)
         state=load(self.db,actual)

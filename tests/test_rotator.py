@@ -162,7 +162,7 @@ class EngineTests(unittest.TestCase):
         later = {name: replace(s, observed_at=NOW+300,
                  candles=tuple((t+300,p) for t,p in s.candles)) for name,s in self.s.items()}
         events = step(self.state,later,self.c,NOW+300)
-        self.assertEqual(events[0]['kind'],'skip')
+        self.assertEqual(events[0]['kind'],'paper_fill')
         self.assertEqual(self.state['last_evaluation'],NOW+300)
 
     def test_signal_retains_four_hour_and_hour_windows(self):

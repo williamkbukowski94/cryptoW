@@ -37,7 +37,7 @@ SLIDERS=(
 HELP={
  'cash_reserve_usd':'Cash automatic purchases must leave untouched. Minimum $0.10. Fees are included before checking the reserve.',
  'stop_loss_fraction':'Exit to USD when estimated proceeds after selling costs are below fee-inclusive purchase cost by this percentage. Execution may be delayed or blocked by market constraints; not a guaranteed loss cap.',
- 'entry_score_min':'Fraction of three signals passing: trend threshold, recent threshold and strictly positive recent momentum. Historical evidence is a separate gate; optional paper exploration permits insufficient samples only.',
+ 'entry_score_min':'Fraction of three signals passing: trend threshold, recent threshold and strictly positive recent momentum. Historical statistics are informational and never block entries.',
  'profit_horizon_seconds':'Maximum time held before attempting to sell to USD. Also the historical replay holding deadline. Available prices are one-minute: sub-minute horizons cannot support historical entry evidence. Exits run on the next valid evaluation; this is not a guaranteed execution deadline.',
  'fee_rate':'Simulation fee charged on each buy and sell, in percent. Enter your verified Kraken spot/API taker fee tier; this app cannot read your account fees. Do not lower it merely to make trades pass.',
  'slippage_rate':'Extra adverse price movement assumed on each buy and sell, in percent, in addition to the observed spread and exchange fee. This is an estimate, not a measured fill.',
@@ -144,10 +144,8 @@ class Controls:
             badge=owner.label(row,'—',fg=MUTED,size=8,width=5)
             badge.pack(side='right',padx=(0,4))
             self.slider_status[key]=badge
-        self.exploratory=tk.BooleanVar(value=owner.config.get('exploratory_paper',False))
-        tk.Checkbutton(parent,text='Allow exploratory entries while evidence is insufficient (paper only)',variable=self.exploratory,command=lambda:self.changed('entry_score_min'),bg=PANEL,fg=TEXT,selectcolor=PANEL,activebackground=PANEL,activeforeground=TEXT,wraplength=500,justify='left').pack(anchor='w',padx=12)
         self.resize_minimum=tk.BooleanVar(value=owner.config.get('resize_minimum_orders',True))
-        owner.label(parent,'Independent USD exits · exploration is optional and unvalidated',fg=MUTED,size=8).pack(anchor='w',padx=12)
+        owner.label(parent,'History is diagnostic only · trades use current signals and account checks',fg=MUTED,size=8).pack(anchor='w',padx=12)
         bottom=tk.Frame(parent,bg=PANEL)
         bottom.pack(fill='x',padx=12,pady=7)
         self.apply_button=owner.button(bottom,'Apply thresholds',self.apply)
@@ -168,7 +166,7 @@ class Controls:
         form.pack(fill='x',padx=12)
         self.manual_coin=tk.StringVar(value=owner.config['symbols'][0])
         self.manual_side=tk.StringVar(value='buy')
-        self.manual_amount=tk.StringVar(value='2.00')
+        self.manual_amount=tk.StringVar(value=f'{min(Decimal(owner.config["max_order_usd"]),Decimal(8)):.2f}')
         ttk.Combobox(form,textvariable=self.manual_coin,values=owner.config['symbols'],state='readonly',width=12).pack(side='left',padx=(0,8))
         ttk.Combobox(form,textvariable=self.manual_side,values=['buy','sell'],state='readonly',width=7).pack(side='left',padx=(0,8))
         owner.label(form,'USD value:',size=9).pack(side='left')
@@ -180,7 +178,7 @@ class Controls:
         self.preview_button.pack(side='left')
         self.place_button=owner.button(buttons,'Place paper order',lambda:self.manual(True),True)
         self.place_button.pack(side='left',padx=8)
-        self.manual_status=owner.label(parent,'Preview or place an order using the applied settings.',fg=MUTED,size=9,anchor='w',wraplength=650,justify='left')
+        self.manual_status=owner.label(parent,'To seed an initial paper holding, choose a coin and USD value, then Preview and Place paper order. Exchange minimums and available funds apply.',fg=MUTED,size=9,anchor='w',wraplength=650,justify='left')
         self.manual_status.pack(fill='x',padx=12,pady=(2,12))
 
     def horizon_changed(self,*_args):
@@ -194,7 +192,7 @@ class Controls:
         horizon=self.slider_vars['profit_horizon_seconds'].get()
         if not horizon.is_integer() or not 1<=horizon<=86400:
             raise ValueError('Horizon must be a whole number from 1 to 86400 seconds')
-        return {**{key:self.owner.config[key] for key in __import__('rotator.storage',fromlist=['THRESHOLD_KEYS']).THRESHOLD_KEYS},'exploratory_paper':self.exploratory.get(),**{key:(int(v.get()) if key in ('cooldown_seconds','profit_horizon_seconds') else str(Decimal(str(v.get()))/(1 if key in ('target_profit_usd','cash_reserve_usd') else 100))) for key,v in self.slider_vars.items()}}
+        return {**{key:self.owner.config[key] for key in __import__('rotator.storage',fromlist=['THRESHOLD_KEYS']).THRESHOLD_KEYS},**{key:(int(v.get()) if key in ('cooldown_seconds','profit_horizon_seconds') else str(Decimal(str(v.get()))/(1 if key in ('target_profit_usd','cash_reserve_usd') else 100))) for key,v in self.slider_vars.items()}}
 
     def changed(self,key):
         if self.initializing:
@@ -305,6 +303,9 @@ class Controls:
                 item=next((item for item in checks if item['label']==labels.get(key)),None)
                 badge.config(text=('PASS' if item['passed'] else 'FAIL') if item else ('SIZE' if key=='rotation_fraction' else 'N/A'),fg=(GREEN if item['passed'] else RED) if item else MUTED)
             self.draw_checks(checks)
+            diagnostic=candidate.get('profit_scenario')
+            if diagnostic:
+                self.check_detail.config(text=f"History (informational only): {diagnostic['status']} · {diagnostic.get('samples',0)} episodes. No historical evidence requirement.")
             passed=sum(item['passed'] for item in checks)
             score=round(passed/len(checks)*100)
             ready=passed==len(checks)

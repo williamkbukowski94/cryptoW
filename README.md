@@ -3,23 +3,26 @@
 Native Ubuntu desktop paper-trading research app with a replaceable exchange adapter
 and public Kraken market data. **No private API access or real orders.**
 
-Download [cryptow_0.10.2_all.deb](https://github.com/williamkbukowski94/cryptoW/releases/latest),
+Download [cryptow_0.10.3_all.deb](https://github.com/williamkbukowski94/cryptoW/releases/latest),
 close the old app, install in App Center, reopen and Start paper trader. Existing
 balances, fee-inclusive costs, settings and history survive. Existing holdings may
 exit immediately if their original purchase age exceeds the holding deadline or
 another exit condition applies. Legacy timestamps are inferred from recorded buys;
 missing timestamps remain unknown. An upgrade does not reset past losses.
 
-## Optional exploratory paper entries
+## No historical-evidence requirement
 
-To gather forward paper-trading results before historical validation is sufficient,
-check **Allow exploratory entries while evidence is insufficient (paper only)**,
-then Apply thresholds and Start paper trader. Default is off. This bypasses only
-`insufficient_evidence`; completed validation with status `rejected` still blocks.
-All signal, account, execution and risk conditions remain. Entries are explicitly
-marked EXPLORATORY PAPER / unvalidated in fills, evidence and reports. This is an
-experiment, not a probability or profitability claim. The evidence row shows total
-sample count and validation progress. Historical recording continues normally.
+Version 0.10.3 trades from current signal scores and account/execution checks.
+History is informational only. Insufficient samples, rejected historical results,
+and diagnostic errors do not block entries. The former exploration checkbox is
+removed; its saved value is ignored. Trades are labeled current_signals_unvalidated.
+Past data and realized outcomes continue accumulating across evaluations/trades and
+restarts. The app does not automatically retune sliders or claim learned profits.
+
+To seed a holding manually, choose a coin and USD value in Manual Paper Trade,
+Preview, then Place paper order. The default notional is up to $8 to accommodate
+common market minimums; availability and exchange minimums are still checked.
+There is no automatic seed purchase. A manual fill restarts the automatic cooldown.
 
 ## Strategy redesign
 
@@ -31,8 +34,8 @@ exchange minimums, acceptable spread and enough displayed liquidity. A full
 liquidation can exceed the **buy** dollar cap but never the held quantity. Simulated
 fills are all-or-none; blocked exits remain exposed. Stops are not guaranteed caps.
 
-Entries require hard account/execution checks, a signal score and historical
-validation. The old linear extrapolation is removed. The score counts trend rise,
+Entries require hard account/execution checks and a signal score. Historical
+validation is diagnostic only. The old linear extrapolation is removed. The score counts trend rise,
 recent rise and strictly positive recent momentum. Default 66% requires two of
 three; percentages are not profit probabilities. Signals start with 12 minutes of
 completed one-minute prices and expand to 60 minutes. Historical bars are fetched
@@ -43,18 +46,18 @@ Historical replay uses non-overlapping episodes, signal-only past inputs, a
 subsequent-close entry, and close-based target/stop/time exits after modeled costs.
 First two-thirds are development diagnostics, final third chronological validation.
 At least 20 total and 10 validation episodes are required (typically >=30 total).
-Training mean and approximate 95% validation lower mean must be positive. Otherwise
-buys are blocked as insufficient evidence or rejected. This is a research screen,
+Positive training mean and approximate 95% validation lower mean classify the
+diagnostic as supported; insufficient/rejected classifications never gate trades. This is a research screen,
 not a verified trading advantage; repeated slider tuning contaminates holdout
 independence. Historical spreads/depth are unavailable; current spread is a proxy.
 Intrabar movements and actual fill behavior are unknown. Reports expose these limits.
 
 The market API supplies roughly 12 hours of minute history initially, often too
-little for the evidence gate. Let recording run for days; longer holding horizons
+little for historical diagnostics. Let recording run for days; longer holding horizons
 may require weeks. Strategy inputs retain at least seven days, or 60 holding
 horizons for long-duration replay. All stored history is retained for export.
 Horizon now means **maximum holding duration**, not an assumed future profit.
-Values below one-minute historical sampling cannot validate an entry. Evaluations
+Values below one-minute historical sampling cannot produce meaningful replay diagnostics; they do not block entry. Evaluations
 target 10 seconds plus network/processing latency and never overlap.
 
 ## Controls and reporting
@@ -85,7 +88,7 @@ The downloadable package is available; a searchable Snap Store listing is pendin
 publisher setup. Run tests with `python3 -m unittest discover -s tests -v` and build
 with `python3 scripts/build_deb.py`.
 
-## Candle alignment and chart intervals (0.10.2)
+## Candle alignment and chart intervals (0.10.3)
 
 Sequential market requests can cross a minute boundary. The evaluator now uses the
 latest completed candle shared by all watched markets, trimming newer bars for
