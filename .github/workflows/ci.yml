@@ -31,6 +31,11 @@ jobs:
           python3 scripts/build_deb.py
           cd dist
           sha256sum *.deb > SHA256SUMS
+      - name: Test installed Debian launcher
+        run: |
+          sudo apt-get install -y ./dist/cryptow_*.deb
+          /usr/bin/cryptoW --help
+          xvfb-run -a bash -c 'timeout 5s /usr/bin/cryptoW; result=$?; test "$result" = 124'
       - uses: actions/upload-artifact@v7
         with:
           name: cryptow-ubuntu-installer
