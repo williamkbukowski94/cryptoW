@@ -3,7 +3,8 @@
 - Start with $20 simulated USD, a $4 minimum cash reserve, $8 maximum order notional,
   at most two coin holdings, and a 50% maximum allocation per coin at purchase time.
   Price changes can subsequently move an allocation above that limit.
-- Use 17 completed 15-minute candle closes to measure a four-hour return. Never use
+- Evaluate every five minutes, once per completed bar.
+- Use 49 completed five-minute candle closes to measure a four-hour return. Never use
   Kraken's unfinished last candle. Reject missing, stale, inconsistent or gapped data.
 - Initially buy the strongest eligible unheld coin: four-hour gain at least 1%,
   nonnegative last-hour return, and spread no more than 0.5%.
@@ -46,7 +47,7 @@ deploy/             Optional systemd user-service template
 
 The strategy consumes the exchange-neutral `Exchange` protocol, not Kraken response
 fields. A new adapter implements `markets(symbols)`, `snapshot(market)`, `history(market, since)`,
-and `quotes(markets)`, returning normalized USD spot data with completed 15-minute
+and `quotes(markets)`, returning normalized USD spot data with completed five-minute
 candles, chart history, and batched tickers. Register its factory in
 the CLI and extend config validation. Only Kraken is implemented today; changing
 `exchange` to another name intentionally fails.

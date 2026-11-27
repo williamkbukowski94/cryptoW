@@ -13,6 +13,8 @@ from tkinter import ttk, messagebox
 
 from .core import initial_state
 from .exchange import Kraken
+from .derivatives import derivatives, candles
+from .candle_chart import DerivativeChart
 from .dashboard import money, price, quantity, timestamp, visible_series, portfolio_view
 
 BG = '#0b111b'
@@ -27,28 +29,27 @@ BORDER = '#243448'
 
 
 def market_worker(symbols, messages, stop):
-    """One batched ticker request ~1.1s; history refreshes are staggered."""
+    """Batch live tickers; refresh every coin's history after each five-minute close."""
     exchange = Kraken()
     markets = None
-    refresh_index = 0
-    next_history = 0
+    pending_history = deque(symbols)
+    history_bucket = int(time.time()//300)
     backoff = 2
     while not stop.is_set():
         try:
             if markets is None:
                 markets = exchange.markets(symbols)
-                for symbol, market in markets.items():
-                    if stop.is_set():
-                        return
-                    messages.put(('history', (symbol, exchange.history(market, int(time.time()-86400)))))
-                next_history = time.monotonic() + 180
             quotes = exchange.quotes(markets)
             messages.put(('quotes', quotes))
-            if time.monotonic() >= next_history:
-                symbol = symbols[refresh_index % len(symbols)]
-                messages.put(('history', (symbol, exchange.history(markets[symbol], int(time.time()-86400)))))
-                refresh_index += 1
-                next_history = time.monotonic() + 180
+            bucket = int(time.time()//300)
+            if bucket != history_bucket:
+                pending_history.extend(s for s in symbols if s not in pending_history)
+                history_bucket = bucket
+            if pending_history:
+                symbol = pending_history[0]
+                points = exchange.history(markets[symbol], int(time.time()-86400-600))
+                messages.put(('history', (symbol, points)))
+                pending_history.popleft()
             backoff = 2
         except Exception as exc:
             messages.put(('error', str(exc)))
@@ -59,7 +60,7 @@ def market_worker(symbols, messages, stop):
 
 class CoinChart(tk.Canvas):
     def __init__(self, parent, symbol):
-        super().__init__(parent, bg=PANEL, highlightthickness=0, height=82)
+        super().__init__(parent, bg=PANEL, highlightthickness=0, height=64)
         self.symbol = symbol
         self.series = []
         self.quote = None
@@ -147,8 +148,8 @@ class Dashboard:
         self.last_error = ''
         self.last_feed = None
         root.title('cryptoW · Kraken Paper Trading')
-        root.geometry('1280x980')
-        root.minsize(1080,900)
+        root.geometry('1280x1040')
+        root.minsize(1080,960)
         root.configure(bg=BG)
         self.styles()
         self.build()
@@ -196,7 +197,7 @@ class Dashboard:
         market = self.panel(top)
         market.grid(row=0,column=0,sticky='nsew',padx=(0,16))
         self.label(market,'MARKETS / LAST 24 HOURS',size=10,bold=True).pack(anchor='w',padx=16,pady=(14,3))
-        self.label(market,'15-minute history + live ticker   •   each chart has its own price scale',fg=MUTED,size=8).pack(anchor='w',padx=16,pady=(0,5))
+        self.label(market,'5-minute history + live ticker   •   each chart has its own price scale',fg=MUTED,size=8).pack(anchor='w',padx=16,pady=(0,5))
         self.charts = {}
         for symbol in self.config['symbols']:
             chart = CoinChart(market,symbol)
@@ -229,6 +230,30 @@ class Dashboard:
             value = self.label(row,'—',size=10,bold=True)
             value.pack(side='right')
             self.metrics[key] = value
+        derivative_panel = self.panel(self.root)
+        derivative_panel.pack(fill='x',padx=24,pady=(14,0))
+        heading = tk.Frame(derivative_panel,bg=PANEL)
+        heading.pack(fill='x',padx=16,pady=(10,4))
+        self.label(heading,'PRICE DERIVATIVES',size=10,bold=True).pack(side='left')
+        self.selected_coin = tk.StringVar(value=self.config['symbols'][0])
+        selector = ttk.Combobox(heading,textvariable=self.selected_coin,
+                                values=self.config['symbols'],state='readonly',width=12)
+        selector.pack(side='left',padx=14)
+        selector.bind('<<ComboboxSelected>>',lambda event:self.render_derivatives())
+        self.derivative_status = self.label(heading,'Completed 5m samples',fg=MUTED,size=8)
+        self.derivative_status.pack(side='right')
+        charts = tk.Frame(derivative_panel,bg=PANEL)
+        charts.pack(fill='x')
+        charts.columnconfigure(0,weight=1)
+        charts.columnconfigure(1,weight=1)
+        self.derivative_charts = []
+        for column,(title,units) in enumerate([('VELOCITY / first derivative','USD/min'),('ACCELERATION / second derivative','USD/min²')]):
+            frame = tk.Frame(charts,bg=PANEL)
+            frame.grid(row=0,column=column,sticky='nsew',padx=(8,8))
+            self.label(frame,title,fg=MUTED,size=9,bold=True).pack(anchor='w',padx=8)
+            chart = DerivativeChart(frame,units)
+            chart.pack(fill='x',pady=(0,5))
+            self.derivative_charts.append(chart)
         feed = self.panel(self.root)
         feed.pack(fill='both',expand=True,padx=24,pady=(16,0))
         feed_header = tk.Frame(feed,bg=PANEL)
@@ -372,12 +397,29 @@ class Dashboard:
             status = f'Kraken tickers · last received {age}s ago · '+('LIVE' if age<=10 else 'STALE')
         else:
             status = 'Loading Kraken markets and 24-hour history…'
+        self.render_derivatives(now)
         self.market_status.config(text=status,fg=GREEN if latest and now-latest<=10 and not self.last_error else MUTED)
         try:
             self.refresh_account()
         except Exception as exc:
             self.runner_status.config(text='Portfolio refresh issue: '+str(exc)[:140],fg=RED)
         self.root.after(1000,self.refresh)
+
+    def render_derivatives(self,now=None):
+        now = time.time() if now is None else now
+        symbol = self.selected_coin.get()
+        series = self.history.get(symbol,[])
+        velocity,acceleration = derivatives(series)
+        for chart,points in zip(self.derivative_charts,(velocity,acceleration)):
+            chart.render(candles(points,now),now)
+        if velocity:
+            stamp = velocity[-1][0]
+            stale = now-stamp > 420
+            self.derivative_status.config(
+                text=f'{symbol} · sample {timestamp(stamp)} ET' + (' · STALE' if stale else ' · completed 5m'),
+                fg=RED if stale else MUTED)
+        else:
+            self.derivative_status.config(text=f'{symbol} · waiting for completed 5m samples',fg=MUTED)
 
     def close(self):
         self.stop.set()

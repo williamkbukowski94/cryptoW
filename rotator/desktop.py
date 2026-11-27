@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
-from .core import DEFAULTS
+from .core import DEFAULTS, upgrade_settings
 
 
 def user_paths():
@@ -27,7 +27,26 @@ def prepare():
             stream.write('\n')
         config.chmod(0o600)
     except FileExistsError:
-        pass
+        original = json.loads(config.read_text())
+        upgraded = upgrade_settings(original)
+        if upgraded != original:
+            backup = config.with_name('config.pre-0.4.0.json')
+            try:
+                with backup.open('x') as stream:
+                    json.dump(original, stream, indent=2)
+                backup.chmod(0o600)
+            except FileExistsError:
+                pass
+            import tempfile
+            descriptor, name = tempfile.mkstemp(dir=config_dir, prefix='.config-')
+            try:
+                with os.fdopen(descriptor, 'w') as stream:
+                    json.dump(upgraded, stream, indent=2)
+                    stream.write('\n')
+                os.replace(name, config)
+            finally:
+                if os.path.exists(name):
+                    os.unlink(name)
     return config,data_dir/'paper.sqlite3'
 
 

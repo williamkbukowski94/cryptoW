@@ -3,7 +3,7 @@
 ## Install with the mouse
 
 1. Open [GitHub Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-2. Download `cryptow_0.3.0_all.deb` from Assets (not the source archive).
+2. Download `cryptow_0.4.0_all.deb` from Assets (not the source archive).
 3. In Files, double-click the downloaded `.deb`. If it opens in Archive Manager,
    right-click it, select **Open With**, then **App Center**.
 4. Click **Install** and authenticate when Ubuntu requests it.
@@ -19,7 +19,11 @@ Center's online catalog. See [STORE.md](STORE.md) for the separate store listing
 
 ## Updates and removal
 
-To update, download a newer `.deb` release and open it in App Center. This package
+To update, close cryptoW, download the newer `.deb` release and open it in App
+Center. Reopen cryptoW from Applications after installation. Version 0.4.0 migrates
+the old standard 900-second cadence to 300 seconds, retaining custom settings and
+saving the prior configuration as `config.pre-0.4.0.json`. Custom nonstandard cadence
+values are preserved. Trade history and balances remain in the same database. This package
 does not add an APT repository, background updater or unattended startup service.
 Use App Center's installed application view or Ubuntu's package manager to remove
 `cryptow`; removal preserves your per-user portfolio and configuration.
@@ -46,7 +50,7 @@ remove its source folder before deciding whether to migrate its journal.
 ## Optional terminal route
 
 ```bash
-sudo apt install ./cryptow_0.3.0_all.deb
+sudo apt install ./cryptow_0.4.0_all.deb
 cryptoW
 ```
 

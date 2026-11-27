@@ -12,7 +12,7 @@ real orders, or withdraw money.** No API keys or deposits are needed.
 ## Install without a terminal
 
 1. Open [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-2. Download **cryptow_0.3.0_all.deb**.
+2. Download **cryptow_0.4.0_all.deb**.
 3. Open the downloaded file with **App Center**, click **Install**, and authenticate.
 4. Search for **cryptoW** in Ubuntu's Applications overview and click its icon.
 
@@ -30,15 +30,40 @@ candidate build workflow, and publisher-account setup still required for a listi
   unrealized profit/loss, and total account value.
 - Bottom: newest-first scrolling trade feed showing quantities, prices, trade
   values, fees, realized P/L, and cash after each fill. Select a row for its reason.
+- Under the market charts: selectable-coin velocity and acceleration candlestick
+  charts, with signed USD/min and USD/min² axes and hoverable OHLC values.
 - Start paper trader and Pause/Resume controls; saved state survives restarts.
 
 The display refreshes every second. One batched Kraken ticker request covers all
 five coins roughly every 1.1 seconds plus network latency. Historical chart points
-are 15-minute closes, extended with observed live ticks; they are not a historical
+are five-minute closes, extended with observed live ticks; they are not a historical
 one-second archive. Chart-history refreshes can delay an individual ticker update.
 Stale quotes are identified, and stale held-coin valuations become unavailable.
 
+## Derivative charts
+
+Choose a coin in the Price Derivatives dropdown. Both charts cover the last day.
+From completed five-minute price closes, velocity is `(P(t)-P(t-5min))/5`, in
+USD/minute. Acceleration is `(v(t)-v(t-5min))/5`, in USD/minute². These are backward
+finite-difference estimates with sampling lag, not exact instantaneous derivatives.
+Each 15-minute candlestick summarizes the open, high, low and close of up to three
+five-minute derivative estimates. Wicks are extrema of those estimates, not extrema
+of every intraperiod exchange trade. Edge candles may contain fewer samples.
+Missing intervals break the calculation rather than inventing acceleration.
+
+Zero separates rising/falling prices in velocity, and increasing/decreasing velocity
+in acceleration. Candle color describes close versus open within that candle; it
+is not a buy/sell recommendation. Both charts refresh their source history after
+each five-minute close, show the sample timestamp, and identify stale data. The
+per-second live ticker is displayed separately. Derivatives are display-only and do
+not introduce new trading conditions.
+
 ## Initial trading rules
+
+Decisions run every **five minutes**, once per completed five-minute candle. The
+four-hour trend windows, one-hour momentum comparisons, and four-hour post-trade
+cooldown retain their previous durations. More frequent evaluation does not force
+more frequent trades.
 
 Start with $20 simulated USD, keep a $4 reserve, and hold at most two coins. Initial
 entries require a positive four-hour trend and nonnegative last-hour return.
@@ -104,6 +129,8 @@ rotator/exchange.py     Exchange contract and Kraken public data adapter
 rotator/core.py         Signals, risk controls and simulated execution
 rotator/gui.py          Native desktop dashboard
 rotator/dashboard.py    Chart window and portfolio presentation helpers
+rotator/derivatives.py  Sampled derivatives and their OHLC aggregation
+rotator/candle_chart.py Signed derivative candlestick rendering
 rotator/desktop.py      Per-user configuration/data paths for installed apps
 rotator/__main__.py     CLI, journal, runner and single-writer lock
 packaging/linux/       Desktop entry, icon, AppStream metadata and launcher

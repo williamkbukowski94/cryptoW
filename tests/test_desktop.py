@@ -33,6 +33,19 @@ class DesktopPathsTests(unittest.TestCase):
         with patch.dict(os.environ,{'SNAP_USER_COMMON':'/tmp/example-common','SNAP_USER_DATA':'/tmp/revision-42'},clear=True):
             self.assertEqual(user_paths(),(Path('/tmp/example-common/config'),Path('/tmp/example-common/data')))
 
+    def test_old_standard_cadence_migrates_without_resetting_other_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ,{'SNAP_USER_COMMON':tmp},clear=True):
+                path,_=prepare()
+                old={**DEFAULTS,'poll_seconds':900,'max_order_usd':'6'}
+                del old['settings_version']
+                path.write_text(json.dumps(old))
+                prepare()
+                upgraded=json.loads(path.read_text())
+                self.assertEqual(upgraded['poll_seconds'],300)
+                self.assertEqual(upgraded['max_order_usd'],'6')
+                self.assertEqual(json.loads((path.parent/'config.pre-0.4.0.json').read_text()),old)
+
     def test_relative_xdg_values_ignored(self):
         with patch.dict(os.environ,{'XDG_DATA_HOME':'relative-data','XDG_CONFIG_HOME':'relative-config'},clear=True):
             config,data=user_paths()

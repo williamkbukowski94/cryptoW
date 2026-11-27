@@ -9,7 +9,7 @@ import signal
 import sqlite3
 import sys
 import time
-from .core import DEFAULTS, initial_state, step, validate
+from .core import DEFAULTS, initial_state, step, validate, upgrade_settings
 from .exchange import Kraken, Market, Snapshot, D
 
 
@@ -56,11 +56,11 @@ def commit(db, state, events):
 
 def demo_snapshots(now):
     # Synthetic trend, never presented as historical performance.
-    end = int(now // 900) * 900 - 900
+    end = int(now // 300) * 300 - 300
     result = {}
     for i, symbol in enumerate(DEFAULTS['symbols']):
-        prices = tuple((end - (16-j)*900, D('100') * (1 + D('0.001')*(5-i)) ** j)
-                       for j in range(17))
+        prices = tuple((end - (48-j)*300, D('100') * (1 + D('0.0004')*(5-i)) ** j)
+                       for j in range(49))
         mid = prices[-1][1]
         market = Market(symbol, 'demo', D('0.001'), D('0.5'), 6)
         result[symbol] = Snapshot(market, mid*D('0.9999'), mid*D('1.0001'),
@@ -77,7 +77,7 @@ def main():
     os.umask(0o077)
     config = dict(DEFAULTS)
     if args.config:
-        custom = json.loads(args.config.read_text())
+        custom = upgrade_settings(json.loads(args.config.read_text()))
         unknown = set(custom) - config.keys()
         if unknown:
             parser.error('Unknown settings: ' + ', '.join(sorted(unknown)))

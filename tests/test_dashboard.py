@@ -46,11 +46,11 @@ class PresentationTests(unittest.TestCase):
 
     def test_history_uses_close_times_and_excludes_unfinished(self):
         market=Market('BTC/USD','XXBTZUSD',D('.0001'),D('.5'),8)
-        rows=[[0,0,0,0,'10'],[900,0,0,0,'11'],[1800,0,0,0,'12']]
+        rows=[[0,0,0,0,'10'],[300,0,0,0,'11'],[600,0,0,0,'12']]
         adapter=Kraken()
         with patch.object(adapter,'_get',return_value={'pair':rows,'last':1}):
-            result=adapter.history(market,1800)
-        self.assertEqual(result,[(1800,D('11'))])
+            result=adapter.history(market,600)
+        self.assertEqual(result,[(600,D('11'))])
 
 class WindowTests(unittest.TestCase):
     def test_feed_newest_first_and_pause_control(self):
@@ -73,6 +73,13 @@ class WindowTests(unittest.TestCase):
                 ids=app.tree.get_children()
                 self.assertEqual(app.tree.item(ids[0])['values'][1],'SELL')
                 self.assertEqual(app.tree.item(ids[1])['values'][1],'BUY')
+                base=int(time.time()//300)*300
+                app.history['BTC/USD']=[(base-900+i*300,D(100+i)) for i in range(4)]
+                app.history['ETH/USD']=[(base-900+i*300,D(100+2*i)) for i in range(4)]
+                app.selected_coin.set('ETH/USD')
+                app.render_derivatives()
+                self.assertEqual(app.derivative_charts[0].bars[-1].close,D('.4'))
+                self.assertEqual(app.derivative_charts[1].bars[-1].close,D(0))
                 app.toggle_pause()
                 self.assertEqual(db.execute('SELECT paused FROM flags').fetchone()[0],1)
                 self.assertEqual(app.pause_button['text'],'Resume trading')

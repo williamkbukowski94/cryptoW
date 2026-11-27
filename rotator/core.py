@@ -15,8 +15,23 @@ DEFAULTS = {
     'entry_return': '0.01', 'take_profit_return': '0.03',
     'rotation_fraction': '0.25', 'volatility_ratio': '0.80',
     'cooldown_seconds': 14400, 'daily_loss_usd': '1',
-    'max_drawdown_fraction': '0.10', 'poll_seconds': 900,
+    'max_drawdown_fraction': '0.10', 'poll_seconds': 300, 'settings_version': 2,
 }
+
+BAR_SECONDS = 300
+LOOKBACK_BARS = 48
+HOUR_BARS = 12
+
+
+def upgrade_settings(settings):
+    """Upgrade the previous default cadence while preserving custom settings."""
+    result = dict(settings)
+    if result.get('settings_version', 1) < 2:
+        if result.get('poll_seconds', 900) == 900:
+            result['poll_seconds'] = 300
+        result['settings_version'] = 2
+    return result
+
 
 def validate(c):
     if c['mode'] != 'paper':
@@ -63,11 +78,11 @@ class Signal:
 
 
 def signal(s):
-    closes = [p for _, p in s.candles[-17:]]
+    closes = [p for _, p in s.candles[-(LOOKBACK_BARS+1):]]
     returns = [math.log(float(b / a)) for a, b in zip(closes, closes[1:])]
     return Signal(closes[-1] / closes[0] - 1,
-                  closes[-1] / closes[-5] - 1,
-                  closes[-5] / closes[-9] - 1, statistics.pstdev(returns))
+                  closes[-1] / closes[-(HOUR_BARS+1)] - 1,
+                  closes[-(HOUR_BARS+1)] / closes[-(2*HOUR_BARS+1)] - 1, statistics.pstdev(returns))
 
 
 def check_snapshot(s, now):
@@ -76,15 +91,15 @@ def check_snapshot(s, now):
         raise ValueError(f'{s.market.symbol}: invalid book')
     if not -5 <= now - s.observed_at <= 60:
         raise ValueError(f'{s.market.symbol}: stale quote')
-    if len(s.candles) < 17:
-        raise ValueError(f'{s.market.symbol}: need 17 completed candles')
-    recent = s.candles[-17:]
+    if len(s.candles) < LOOKBACK_BARS+1:
+        raise ValueError(f'{s.market.symbol}: need 49 completed five-minute candles')
+    recent = s.candles[-(LOOKBACK_BARS+1):]
     if any(not p.is_finite() or p <= 0 for _, p in recent):
         raise ValueError('Invalid candle close')
-    if any(b[0] - a[0] != 900 for a, b in zip(recent, recent[1:])):
+    if any(b[0] - a[0] != BAR_SECONDS for a, b in zip(recent, recent[1:])):
         raise ValueError(f'{s.market.symbol}: candle gap')
-    age = now - (recent[-1][0] + 900)
-    if not 0 <= age <= 960:
+    age = now - (recent[-1][0] + BAR_SECONDS)
+    if not 0 <= age <= BAR_SECONDS + 60:
         raise ValueError(f'{s.market.symbol}: stale or unfinished candle')
 
 

@@ -81,7 +81,7 @@ class Kraken:
         return found
 
     def snapshot(self, market):
-        result = self._get('OHLC', pair=market.exchange_id, interval=15)
+        result = self._get('OHLC', pair=market.exchange_id, interval=5)
         rows = next(value for key, value in result.items() if key != 'last')
         # Kraken always includes the unfinished candle as its last row.
         candles = tuple((int(row[0]), D(row[4])) for row in rows[:-1])
@@ -91,11 +91,11 @@ class Kraken:
                         time.time(), candles)
 
     def history(self, market: Market, since: int) -> list[tuple[int, Decimal]]:
-        """Completed 15-minute closes; timestamp each close at interval end."""
-        result = self._get('OHLC', pair=market.exchange_id, interval=15, since=since-900)
+        """Completed five-minute closes; timestamp each close at interval end."""
+        result = self._get('OHLC', pair=market.exchange_id, interval=5, since=since-300)
         rows = next(value for key, value in result.items() if key != 'last')
-        return [(int(row[0])+900, D(row[4])) for row in rows[:-1]
-                if int(row[0])+900 >= since]
+        return [(int(row[0])+300, D(row[4])) for row in rows[:-1]
+                if int(row[0])+300 >= since]
 
     def quotes(self, markets: dict[str, Market]) -> dict[str, dict]:
         """Fetch all watched tickers in one public request."""

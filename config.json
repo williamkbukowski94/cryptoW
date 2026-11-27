@@ -23,5 +23,6 @@
   "cooldown_seconds": 14400,
   "daily_loss_usd": "1",
   "max_drawdown_fraction": "0.10",
-  "poll_seconds": 900
+  "poll_seconds": 300,
+  "settings_version": 2
 }

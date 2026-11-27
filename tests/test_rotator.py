@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from rotator.core import DEFAULTS, initial_state, step, fill, validate, check_snapshot
+from rotator.core import DEFAULTS, initial_state, step, fill, validate, check_snapshot, signal
 from rotator.exchange import D, Kraken
 from rotator.__main__ import demo_snapshots, connect, load, commit
 
@@ -132,6 +132,7 @@ class EngineTests(unittest.TestCase):
                 prices = [D('100') + D(i)*D('.1') for i in range(17)]
             else:
                 prices = [D('100') - D(i)*D('.1') for i in range(17)]
+            prices = [prices[i//3] + (prices[min(i//3+1,16)]-prices[i//3])*D(i%3)/3 for i in range(49)]
             rows = tuple((stamp, p) for (stamp,_),p in zip(snap.candles, prices))
             self.s[name] = replace(snap, candles=rows, bid=prices[-1], ask=prices[-1]*D('1.0001'))
         self.state['positions']['BTC/USD'] = {'quantity': '.05', 'cost':'4'}
@@ -155,14 +156,32 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(self.state['positions'], before['positions'])
         self.assertEqual(self.state['fees'], '0')
 
+    def test_new_five_minute_candle_is_evaluated(self):
+        self.c['cooldown_seconds'] = 1
+        step(self.state, self.s, self.c, NOW)
+        later = {name: replace(s, observed_at=NOW+300,
+                 candles=tuple((t+300,p) for t,p in s.candles)) for name,s in self.s.items()}
+        events = step(self.state,later,self.c,NOW+300)
+        self.assertEqual(events[0]['kind'],'paper_fill')
+        self.assertEqual(len(self.state['positions']),2)
+
+    def test_signal_retains_four_hour_and_hour_windows(self):
+        snap = self.s['BTC/USD']
+        values = [D(100)+i for i in range(49)]
+        snap = replace(snap,candles=tuple((t,p) for (t,_),p in zip(snap.candles,values)))
+        result = signal(snap)
+        self.assertEqual(result.change,D(148)/100-1)
+        self.assertEqual(result.recent,D(148)/136-1)
+        self.assertEqual(result.previous,D(136)/124-1)
+
     def test_kraken_drops_unfinished_candle(self):
         adapter = Kraken()
         market = self.s['BTC/USD'].market
         rows = [[stamp,0,0,0,str(price)] for stamp, price in self.s['BTC/USD'].candles]
-        rows.append([rows[-1][0]+900,0,0,0,'999999'])
+        rows.append([rows[-1][0]+300,0,0,0,'999999'])
         with patch.object(adapter, '_get', side_effect=[{'pair':rows,'last':1}, {'pair': {'bids':[['100','2',NOW]],'asks':[['101','2',NOW]]}}]):
             snapshot = adapter.snapshot(market)
-        self.assertEqual(len(snapshot.candles), 17)
+        self.assertEqual(len(snapshot.candles), 49)
         self.assertNotEqual(snapshot.candles[-1][1], D('999999'))
 
 if __name__ == '__main__':
