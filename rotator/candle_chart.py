@@ -16,13 +16,15 @@ class DerivativeChart(tk.Canvas):
         self.units=units
         self.bars=[]
         self.now=0
+        self.interval_seconds=CANDLE_SECONDS
         self.points=[]
         self.bind('<Configure>',lambda event:self.draw())
         self.bind('<Motion>',self.hover)
         self.bind('<Leave>',lambda event:self.delete('hover'))
 
-    def render(self,bars,now):
+    def render(self,bars,now,interval_seconds=CANDLE_SECONDS):
         self.bars,self.now=bars,now
+        self.interval_seconds=interval_seconds
         self.draw()
 
     def draw(self):
@@ -41,9 +43,9 @@ class DerivativeChart(tk.Canvas):
         self.create_line(left,y(0),right,y(0),fill=MUTED,dash=(3,3))
         for value,label in [(high,f'{high:+.3g}'),(0,'0'),(low,f'{low:+.3g}')]:
             self.create_text(left-7,y(value),text=label,fill=MUTED,anchor='e',font=('DejaVu Sans',8))
-        width=max(1,min(7,(right-left)/96*.60))
+        width=max(1,min(7,(right-left)/(86400/self.interval_seconds)*.60))
         for bar in self.bars:
-            stamp=max(self.now-86400,min(self.now,bar.start+CANDLE_SECONDS/2))
+            stamp=max(self.now-86400,min(self.now,bar.start+self.interval_seconds/2))
             x=left+(stamp-(self.now-86400))/86400*(right-left)
             color=GREEN if bar.close>=bar.open else RED
             self.create_line(x,y(bar.high),x,y(bar.low),fill=color,width=1)
@@ -55,7 +57,7 @@ class DerivativeChart(tk.Canvas):
             self.points.append((x,bar))
         self.create_text(left,bottom+15,text='−24h',fill=MUTED,anchor='w',font=('DejaVu Sans',8))
         self.create_text(right,bottom+15,text='now',fill=MUTED,anchor='e',font=('DejaVu Sans',8))
-        self.create_text((left+right)/2,bottom+15,text=self.units+'   ·   15m candles',fill=MUTED,font=('DejaVu Sans',8))
+        self.create_text((left+right)/2,bottom+15,text=self.units+f'   ·   {self.interval_seconds//60}m candles',fill=MUTED,font=('DejaVu Sans',8))
 
     def hover(self,event):
         self.delete('hover')

@@ -33,12 +33,15 @@ def build_report(db, base, snapshots, now, *, running=None, pending_settings=Non
     total=equity(state,snapshots)
     market_data={}
     for symbol,snap in snapshots.items():
-        sig=adaptive_signal(snap,state,now)[0] if len(snap.candles)>=(13 if snap.bar_seconds==60 else 49) else None
+        from dataclasses import replace
+        cutoff=diagnostics.get('alignment',{}).get('common_bar_open',snap.candles[-1][0])
+        signal_snap=replace(snap,candles=tuple((t,p) for t,p in snap.candles if t<=cutoff))
+        sig=adaptive_signal(signal_snap,state,now)[0] if len(signal_snap.candles)>=(13 if snap.bar_seconds==60 else 49) else None
         market_data[symbol]=dict(bid=str(snap.bid),ask=str(snap.ask),spread=str(snap.spread),
             bid_quantity=str(snap.bid_quantity),ask_quantity=str(snap.ask_quantity),
             quote_observed_at=snap.observed_at,quote_age_seconds=now-snap.observed_at,
             last_completed_bar_open=snap.candles[-1][0] if snap.candles else None,
-            candle_count=len(snap.candles),bar_seconds=snap.bar_seconds,
+            candle_count=len(snap.candles),bar_seconds=snap.bar_seconds,signal_bar_cutoff=cutoff,
             minimum_quantity=str(snap.market.minimum_quantity),minimum_cost=str(snap.market.minimum_cost),
             quantity_decimals=snap.market.quantity_decimals,
             signals={key:str(getattr(sig,key)) for key in ('change','recent','previous','volatility')} if sig else None)

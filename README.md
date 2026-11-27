@@ -3,7 +3,7 @@
 Native Ubuntu desktop paper-trading research app with a replaceable exchange adapter
 and public Kraken market data. **No private API access or real orders.**
 
-Download [cryptow_0.10.1_all.deb](https://github.com/williamkbukowski94/cryptoW/releases/latest),
+Download [cryptow_0.10.2_all.deb](https://github.com/williamkbukowski94/cryptoW/releases/latest),
 close the old app, install in App Center, reopen and Start paper trader. Existing
 balances, fee-inclusive costs, settings and history survive. Existing holdings may
 exit immediately if their original purchase age exceeds the holding deadline or
@@ -84,3 +84,15 @@ See [technical design and limitations](docs/STRATEGY.md),
 The downloadable package is available; a searchable Snap Store listing is pending
 publisher setup. Run tests with `python3 -m unittest discover -s tests -v` and build
 with `python3 scripts/build_deb.py`.
+
+## Candle alignment and chart intervals (0.10.2)
+
+Sequential market requests can cross a minute boundary. The evaluator now uses the
+latest completed candle shared by all watched markets, trimming newer bars for
+that decision only. Original quote/candle freshness and gap checks still apply;
+truly stale data or mismatched source durations still block evaluation. Reports
+record the common cutoff, original latest bars and trim counts for reconstruction.
+
+Each derivative chart independently offers 5, 15, 30 or 60 minute candles. Underlying
+samples remain five-minute differences; chart selection does not alter trading
+signals or evidence. The selected interval is displayed on its axis.

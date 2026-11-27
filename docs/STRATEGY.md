@@ -131,3 +131,15 @@ relax other signal/account/execution/risk checks or exit rules. Both evaluation
 paths use the same helper and record entry_basis=unvalidated_exploration in the
 fill and evidence. Exports preserve the true historical status and active flag.
 Use Apply thresholds to activate; no automatic switch or threshold optimization.
+
+## 0.10.2 candle alignment
+
+Before computing signals, validate each original snapshot, require identical source
+bar duration, and choose the minimum of latest completed bar timestamps. Every
+market must contain that shared timestamp. Trim only newer closes, then repeat
+freshness/history checks on the aligned snapshots. Never mutate input snapshots or
+replace quotes. Gaps and excessive lag still fail closed. Export alignment metadata
+and signal cutoff so original market references reconstruct the exact decision.
+Chart candles independently aggregate five-minute derivative samples into 5/15/30/
+60-minute buckets; plotting centers, widths and labels use the selected duration.
+Chart aggregation does not change the one-minute strategy.

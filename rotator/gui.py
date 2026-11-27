@@ -277,12 +277,20 @@ class Dashboard:
         charts.columnconfigure(0,weight=1)
         self.selected_price = CoinChart(charts,self.config['symbols'][0])
         self.selected_price.grid(row=0,column=0,sticky='ew',padx=8)
-        self.label(charts,'Price above; speed and acceleration below. Derivatives use 5m samples, grouped into 15m candles.',fg=MUTED,size=8,wraplength=650).grid(row=1,column=0,sticky='w',padx=16)
+        self.label(charts,'Price above; speed and acceleration below. Derivatives use 5m samples, choose each candle interval below.',fg=MUTED,size=8,wraplength=650).grid(row=1,column=0,sticky='w',padx=16)
         self.derivative_charts = []
+        self.derivative_intervals = []
         for column,(title,units) in enumerate([('PRICE SPEED · positive = rising','USD/min'),('SPEED CHANGE · positive = accelerating','USD/min²')]):
             frame = tk.Frame(charts,bg=PANEL)
             frame.grid(row=column+2,column=0,sticky='nsew',padx=(8,8))
-            self.label(frame,title,fg=MUTED,size=9,bold=True).pack(anchor='w',padx=8)
+            chart_heading=tk.Frame(frame,bg=PANEL)
+            chart_heading.pack(fill='x',padx=8)
+            self.label(chart_heading,title,fg=MUTED,size=9,bold=True).pack(side='left')
+            interval=tk.StringVar(value='15 min')
+            self.derivative_intervals.append(interval)
+            interval_selector=ttk.Combobox(chart_heading,textvariable=interval,values=['5 min','15 min','30 min','60 min'],state='readonly',width=8)
+            interval_selector.pack(side='right')
+            interval_selector.bind('<<ComboboxSelected>>',lambda event:self.render_derivatives())
             chart = DerivativeChart(frame,units)
             chart.pack(fill='x',pady=(0,5))
             self.derivative_charts.append(chart)
@@ -453,8 +461,9 @@ class Dashboard:
         self.selected_price.symbol=symbol
         self.selected_price.render(self.history.get(symbol,[]),[],self.quotes.get(symbol),now)
         velocity,acceleration = derivatives(series)
-        for chart,points in zip(self.derivative_charts,(velocity,acceleration)):
-            chart.render(candles(points,now),now)
+        for chart,points,selection in zip(self.derivative_charts,(velocity,acceleration),self.derivative_intervals):
+            interval=int(selection.get().split()[0])*60
+            chart.render(candles(points,now,interval_seconds=interval),now,interval_seconds=interval)
         if velocity:
             stamp = velocity[-1][0]
             stale = now-stamp > 420

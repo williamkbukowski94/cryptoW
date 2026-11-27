@@ -20,17 +20,31 @@ def minimum(label,value,threshold,strict=False):
     return check(label,pct(value),('> ' if strict else '≥ ')+pct(threshold),passed,progress)
 
 
-def validate_market_data(snapshots,config,now):
+def align_market_data(snapshots,config,now):
+    """Use the latest shared completed bar, with all original freshness checks."""
+    from dataclasses import replace
     if set(snapshots)!=set(config['symbols']):
         raise ValueError('Incomplete watchlist; holding valuation must never be guessed')
     for snapshot in snapshots.values():
         check_snapshot(snapshot,now)
-    times={s.candles[-1][0] for s in snapshots.values()}
-    if len(times)!=1:
-        raise ValueError('Markets are on different candle intervals; retry next cycle')
     if len({s.bar_seconds for s in snapshots.values()})!=1:
-        raise ValueError('Markets have different candle durations')
-    return next(iter(times))
+        raise ValueError('Markets have different candle durations; strategy inputs must use the same duration')
+    latest=min(s.candles[-1][0] for s in snapshots.values())
+    # Validate contiguous recent bars first, so a common cutoff cannot hide gaps.
+    if any(not any(t==latest for t,_ in snap.candles) for snap in snapshots.values()):
+        raise ValueError('No shared recent completed candle across all markets')
+    aligned={symbol:replace(snap,candles=tuple((t,p) for t,p in snap.candles if t<=latest)) for symbol,snap in snapshots.items()}
+    for snapshot in aligned.values():
+        check_snapshot(snapshot,now)
+    info=dict(common_bar_open=latest,bar_seconds=next(iter(aligned.values())).bar_seconds,
+        original_last_bars={symbol:snap.candles[-1][0] for symbol,snap in snapshots.items()},
+        trimmed_bars={symbol:len(snap.candles)-len(aligned[symbol].candles) for symbol,snap in snapshots.items()},
+        method='Latest shared completed bar; fresh quotes unchanged; stale data/gaps still fail closed')
+    return aligned,info
+
+
+def validate_market_data(snapshots,config,now):
+    return align_market_data(snapshots,config,now)[1]['common_bar_open']
 
 
 def risk_state(state,snapshots,config,now):
@@ -81,7 +95,8 @@ def evidence_gate(details,config):
 def evaluate(state,snapshots,config,now,paused=False,running=True):
     """Independent exits precede evidence-gated entries. No atomic rotation."""
     from .evidence import history_evidence
-    candle=validate_market_data(snapshots,config,now)
+    snapshots,alignment=align_market_data(snapshots,config,now)
+    candle=alignment['common_bar_open']
     updated=risk_state(state,snapshots,config,now)
     common=common_checks(state,updated,candle,config,now,paused,running)
     prepared={symbol:adaptive_signal(snap,state,now) for symbol,snap in snapshots.items()}
@@ -142,11 +157,11 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
     candidates.sort(key=lambda candidate: priority.get(candidate['events'][0].get('exit_reason'),5) if candidate['events'] and candidate['route_type']=='exit' else 5)
     chosen=next((i for i,c in enumerate(candidates) if c['ready']),None)
     best=candidates[chosen] if chosen is not None else max(candidates,key=lambda c:c['readiness'])
-    return dict(generated_at=now,candle=candle,signal_windows=windows,candidates=candidates,chosen=chosen,best=best,risk_state=updated)
+    return dict(generated_at=now,candle=candle,alignment=alignment,signal_windows=windows,candidates=candidates,chosen=chosen,best=best,risk_state=updated)
 
 
 def public_report(report):
     """Only explanation fields cross into the UI; discard executable trial states."""
-    return dict(generated_at=report['generated_at'],candle=report['candle'],
+    return dict(generated_at=report['generated_at'],candle=report['candle'],alignment=report['alignment'],
                 signal_windows=report['signal_windows'],chosen=report['chosen'],best_label=report['best']['label'],
                 candidates=[{k:value[k] for k in ('label','checks','ready','readiness','profit_scenario','route_type')} for value in report['candidates']])

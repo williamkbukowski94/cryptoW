@@ -36,16 +36,18 @@ def derivatives(points):
     return velocity,acceleration
 
 
-def candles(points, now, window_seconds=86400):
+def candles(points, now, window_seconds=86400, interval_seconds=CANDLE_SECONDS):
     """OHLC of derivative samples in 15-minute buckets (not price OHLC).
 
     A sample at a boundary belongs to the bucket ending there. Edge buckets
     can have fewer than three samples; count is preserved for the tooltip.
     """
+    if type(interval_seconds) is not int or interval_seconds<300 or interval_seconds%300:
+        raise ValueError('Derivative candle interval must be a multiple of five minutes')
     buckets = {}
     for stamp,value in sorted(points):
         if now-window_seconds <= stamp <= now:
-            bucket = (int(stamp)-1)//CANDLE_SECONDS*CANDLE_SECONDS
+            bucket = (int(stamp)-1)//interval_seconds*interval_seconds
             buckets.setdefault(bucket,[]).append(value)
     return [DerivativeCandle(t,values[0],max(values),min(values),values[-1],len(values))
             for t,values in sorted(buckets.items())]
