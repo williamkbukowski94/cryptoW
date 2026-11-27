@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog
 from .evaluation import evaluate, check
 from .exchange import Kraken
+from .core import D,minimum_order,equity
 from .reporting import build_report
 from .operations import fetch_snapshots, manual_order, trade_lock
 from .storage import effective_config, save_thresholds
@@ -52,6 +53,7 @@ HELP={
  'cooldown_seconds':'Minimum seconds after any fill before another automatic trade. 10 seconds permits frequent checks, but other filters and network delays can prevent a trade.',
 }
 METRIC_HELP={
+ 'Market minimums':'Both exchange minimum coin quantity and minimum USD notional must pass after rounding down to allowed precision. Buy cash must also cover the fee without breaching reserve. Smaller affordable budgets are skipped, never increased beyond your limits.',
  'Historical evidence':'Chronological non-overlapping historical episodes, including losses and modeled costs. Optional paper exploration bypasses insufficient samples only, not failed validation. At least 20 total and 10 held-out episodes; positive training mean and positive approximate validation lower mean required. Repeated tuning compromises holdout independence.',
  'Exit condition':'Independent sell to USD for profit target, net loss, holding deadline or risk halt. Exits bypass entry cooldown and entry loss halt, but still require fresh data and executable orders.',
  'Entry signal score':HELP['entry_score_min'],
@@ -180,6 +182,13 @@ class Controls:
         self.place_button.pack(side='left',padx=8)
         self.manual_status=owner.label(parent,'To seed an initial paper holding, choose a coin and USD value, then Preview and Place paper order. Exchange minimums and available funds apply.',fg=MUTED,size=9,anchor='w',wraplength=650,justify='left')
         self.manual_status.pack(fill='x',padx=12,pady=(2,12))
+        owner.label(parent,'LIVE ORDER MINIMUMS · modeled prices; cash includes buy fee',fg=MUTED,size=8,bold=True).pack(anchor='w',padx=12)
+        self.minimum_table=ttk.Treeview(parent,columns=('coin','qty','sellqty','buy','cash','sell','status'),show='headings',height=5,style='Check.Treeview')
+        for key,title,width in [('coin','Coin',65),('qty','Min buy qty',90),('sellqty','Min sell qty',90),('buy','Buy USD',80),('cash','Cash needed',90),('sell','Sell USD',80),('status','Buy size status',120)]:
+            self.minimum_table.heading(key,text=title);self.minimum_table.column(key,width=width,minwidth=50)
+        self.minimum_table.pack(fill='x',padx=12,pady=(5,10))
+        self.minimum_table.tag_configure('ok',foreground=GREEN)
+        self.minimum_table.tag_configure('blocked',foreground=RED)
 
     def horizon_changed(self,*_args):
         try:
@@ -281,6 +290,7 @@ class Controls:
         config={**self.owner.config,**self.pending()} if self.dirty else self.owner.config
         try:
             report=evaluate(state,self.snapshots,config,now,paused=paused,running=running)
+            self.render_minimums(state,config)
             stamp=max(s.observed_at for s in self.snapshots.values())
             if getattr(self,'logged_stamp',None)!=stamp:
                 from .telemetry import record,market_record
@@ -324,6 +334,7 @@ class Controls:
             for badge in self.slider_status.values():
                 badge.config(text='OLD',fg=MUTED)
             self.summary.config(text='Refresh required: '+str(exc),fg=RED)
+            self.minimum_table.delete(*self.minimum_table.get_children())
 
     def draw_checks(self,checks):
         selected=self.table.selection()
@@ -360,3 +371,15 @@ class Controls:
                 self.manual_status.config(text='Analysis report saved: '+path,fg=GREEN)
         except Exception as exc:
             self.manual_status.config(text='Report unavailable: '+str(exc),fg=RED)
+
+    def render_minimums(self,state,config):
+        from decimal import ROUND_UP
+        def dollars_up(value):
+            return '$'+str(D(value).quantize(D('.01'),rounding=ROUND_UP))
+        self.minimum_table.delete(*self.minimum_table.get_children())
+        total=equity(state,self.snapshots)
+        for symbol,snap in self.snapshots.items():
+            buy=minimum_order(snap,'buy',config);sell=minimum_order(snap,'sell',config)
+            budget=min(D(config['max_order_usd']),max(D(0),D(state['cash'])-D(config['cash_reserve_usd']))/(1+D(config['fee_rate'])),total*D(config['max_allocation'])/(1+D(config['fee_rate'])))
+            status=('Already held' if symbol in state['positions'] else 'Position cap' if len(state['positions'])>=config['max_positions'] else 'Order cap too low' if D(buy['minimum_notional'])>D(config['max_order_usd']) else 'Cash/allocation too low' if not minimum_order(snap,'buy',config,budget/D(buy['price']))['passed'] else 'Size eligible')
+            self.minimum_table.insert('','end',values=(symbol.split('/')[0],buy['required_quantity'],sell['required_quantity'],dollars_up(buy['minimum_notional']),dollars_up(buy['minimum_cash']),dollars_up(sell['minimum_notional']),status),tags=('ok' if status=='Size eligible' else 'blocked',))

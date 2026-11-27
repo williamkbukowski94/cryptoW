@@ -1,16 +1,14 @@
-# cryptoW 0.10.3
+# cryptoW 0.10.4
 
-Remove the historical evidence requirement entirely. Current signals and account/
-execution conditions determine entry eligibility. Insufficient samples, rejected
-historical validation or diagnostic errors never block trades. Historical evidence
-remains informational in reports and continues accumulating alongside realized
-outcomes; no automatic slider tuning or profitability claim is made.
+Add a live exchange-minimum table showing required buy/sell quantities, modeled
+minimum USD notionals, buy cash including fees, and size eligibility under current
+cash/reserve/order/allocation/position limits. Values are fetched, not hardcoded.
 
-Remove the obsolete exploration checkbox; its saved setting is ignored. Mark all
-new entries current_signals_unvalidated. Keep reserve, fee, order minimum, position,
-cooldown and risk constraints, independent USD exits, candle alignment and interval
-selectors. Initial manual paper trades use the existing Preview / Place controls,
-with a default USD value up to $8 (subject to market minimums and available funds).
+Preflight each automatic buy/sell against both quantity and notional minimums at
+exchange quantity precision. Undersized candidates cannot execute; the engine can
+choose another ready candidate. Never force a minimum-sized trade beyond available
+cash or user limits. Shared manual/automatic fill validation provides exact requested
+versus required values. Record structured requirements in reports, fills and logs.
 
-Close cryptoW, install the new .deb, reopen, review settings and Start paper trader.
-Existing balances/history are preserved and existing exit rules remain active.
+Historical evidence remains diagnostic only. Other signal/risk/execution gates and
+independent exits remain. Close cryptoW, install the .deb, reopen and Start.

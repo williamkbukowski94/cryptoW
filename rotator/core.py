@@ -1,7 +1,7 @@
 """Deterministic signals, risk controls, and simulated execution."""
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from decimal import Decimal, ROUND_DOWN
+from decimal import Decimal, ROUND_DOWN, ROUND_UP
 import math
 import statistics
 from .exchange import D, Snapshot
@@ -160,14 +160,34 @@ def equity(state, snapshots):
                                    for s, p in state['positions'].items()), D(0))
 
 
+def minimum_order(snapshot,side,config,desired_quantity=None):
+    """Precision-aware quantity AND notional requirements at modeled fill price."""
+    price=snapshot.ask*(1+D(config['slippage_rate'])) if side=='buy' else snapshot.bid*(1-D(config['slippage_rate']))
+    unit=D(1).scaleb(-snapshot.market.quantity_decimals)
+    required=max(snapshot.market.minimum_quantity,snapshot.market.minimum_cost/price).quantize(unit,rounding=ROUND_UP)
+    # Decimal division may round a boundary below the exact notional minimum.
+    if required*price<snapshot.market.minimum_cost:required+=unit
+    result=dict(symbol=snapshot.market.symbol,side=side,price=str(price),
+        exchange_minimum_quantity=str(snapshot.market.minimum_quantity),exchange_minimum_cost=str(snapshot.market.minimum_cost),
+        required_quantity=str(required),minimum_notional=str(required*price),
+        minimum_cash=str(required*price*(1+D(config['fee_rate']))) if side=='buy' else None)
+    if desired_quantity is not None:
+        q=max(D(0),desired_quantity).quantize(unit,rounding=ROUND_DOWN)
+        ok=q>=required and q*price>=snapshot.market.minimum_cost
+        result.update(requested_quantity=str(q),requested_notional=str(q*price),passed=ok,
+            reason=(f"{snapshot.market.symbol}: requested {q} coins (${q*price:.6f}); needs >= {required} coins and >= ${snapshot.market.minimum_cost} order value (minimum sized order ${required*price:.6f}, fees extra)"))
+    return result
+
+
 def fill(state, s, side, desired_quantity, c):
     """A conservative paper fill. Returns a journal record or raises; no partial mutation."""
-    q = desired_quantity.quantize(D(1).scaleb(-s.market.quantity_decimals), rounding=ROUND_DOWN)
-    price = s.ask * (1 + D(c['slippage_rate'])) if side == 'buy' else s.bid * (1 - D(c['slippage_rate']))
-    cost = q * price
-    fee = cost * D(c['fee_rate'])
-    if q <= 0 or q < s.market.minimum_quantity or cost < s.market.minimum_cost:
-        raise ValueError(f'{s.market.symbol}: requested slice below exchange minimum; skipped')
+    requirements=minimum_order(s,side,c,desired_quantity)
+    if not requirements['passed']:
+        raise ValueError(requirements['reason'])
+    q=D(requirements['requested_quantity'])
+    price=D(requirements['price'])
+    cost=q*price
+    fee=cost*D(c['fee_rate'])
     if cost > D(c['max_order_usd']) and not (side=='sell' and c.get('_exit')):
         raise ValueError('Order exceeds configured dollar limit')
     if q > (s.ask_quantity if side == 'buy' else s.bid_quantity):
@@ -204,7 +224,7 @@ def fill(state, s, side, desired_quantity, c):
     return dict(kind='paper_fill', symbol=s.market.symbol, side=side,
                 quantity=str(q), price=str(price), fee=str(fee), notional=str(cost),
                 realized_pnl=str(realized) if realized is not None else None,
-                cash_after=state['cash'],position_id=positions.get(s.market.symbol,old if side=='sell' else {}).get('position_id'),allocated_cost=str(basis) if side=='sell' else None)
+                cash_after=state['cash'],market_requirements=requirements,position_id=positions.get(s.market.symbol,old if side=='sell' else {}).get('position_id'),allocated_cost=str(basis) if side=='sell' else None)
 
 
 def step(state, snapshots, config, now, report=None):
