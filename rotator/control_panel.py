@@ -4,8 +4,10 @@ from decimal import Decimal
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, filedialog
 from .evaluation import evaluate, check
+from .exchange import Kraken
+from .reporting import build_report
 from .operations import fetch_snapshots, manual_order, trade_lock
 from .storage import effective_config, save_thresholds
 from .dashboard import money, quantity
@@ -19,20 +21,55 @@ RED='#ff8796'
 BLUE='#7ba9ff'
 
 SLIDERS=(
-    ('entry_return','Destination 4h gain',.1,15,.1),
-    ('min_recent_return','Destination 1h gain',-5,5,.1),
-    ('take_profit_return','Source 4h gain',.1,20,.1),
-    ('slowdown_margin','Momentum slowdown',0,5,.1),
-    ('volatility_ratio','Max volatility ratio',10,99,1),
-    ('max_spread','Max spread',.05,2,.05),
-    ('rotation_fraction','Holding slice to rotate',5,95,1),
-    ('cooldown_seconds','Cooldown (minutes)',5,240,5),
+    ('target_profit_usd','Minimum net profit (USD)',.01,1,.01),
+    ('entry_return','Buy: minimum 4-hour rise',.1,15,.1),
+    ('min_recent_return','Buy: minimum 1-hour rise',-5,5,.1),
+    ('take_profit_return','Rotate: minimum 4-hour rise',.1,20,.1),
+    ('slowdown_margin','Rotate: minimum slowdown',0,5,.1),
+    ('volatility_ratio','New coin volatility / old coin',10,99,1),
+    ('max_spread','Maximum bid–ask gap',.05,2,.05),
+    ('rotation_fraction','Percentage of holding to sell',5,95,1),
+    ('cooldown_seconds','Minimum time between trades (s)',10,14400,10),
 )
+HELP={
+ 'target_profit_usd':'USD profit required on the portion sold, after its allocated purchase cost and selling costs, plus the new purchase fee when rotating. Higher means fewer qualifying sales. New buys use a hypothetical repeat of the last hour gain to check costs; this is not a prediction.',
+ 'entry_return':'New coin price change over four hours. Raising this requires a stronger sustained rise before buying.',
+ 'min_recent_return':'New coin price change over the last hour. Raising this requires stronger recent momentum. Negative values allow a recent decline.',
+ 'take_profit_return':'Held coin price change over four hours, not your personal profit. Raising this delays rotation until a larger market rise.',
+ 'slowdown_margin':'Previous hour gain minus latest hour gain, in percentage points. Raising this requires a larger slowdown before rotating. Zero still requires some slowdown.',
+ 'volatility_ratio':'New coin return volatility divided by held coin volatility over four hours. 80% requires the new coin to be less than 80% as volatile. Lower is stricter; it does not guarantee safety.',
+ 'max_spread':'Ask minus bid divided by midpoint. A lower maximum rejects expensive trading gaps more often. Applies to both legs.',
+ 'rotation_fraction':'Fraction of your held quantity sold in a rotation. 25% sells one quarter. Smaller portions may fail exchange minimums or the USD profit target.',
+ 'cooldown_seconds':'Minimum seconds after any fill before another automatic trade. 10 seconds permits frequent checks, but other filters and network delays can prevent a trade.',
+}
+METRIC_HELP={
+ 'Destination 4h gain':HELP['entry_return'],'Destination 1h gain':HELP['min_recent_return'],
+ 'Source 4h gain':HELP['take_profit_return'],'Momentum slowdown':HELP['slowdown_margin'],
+ 'Destination / source volatility':HELP['volatility_ratio'],'Destination spread':HELP['max_spread'],
+ 'Cooldown':HELP['cooldown_seconds'],'Net profit on sold portion':HELP['target_profit_usd'],
+ 'Entry profit scenario':HELP['target_profit_usd'],
+ 'Source net profit':'Estimated net gain on the whole held position after entry and exit costs; the portion sold must separately meet the dollar target.',
+ 'Evaluation interval':'At least 10 seconds between automatic decisions. Five-minute completed bars supply trend context; fresh order books determine execution costs.',
+ 'Market data':'Every watched coin needs fresh quotes and aligned completed five-minute bars.',
+ 'Loss limits':'Blocks trades at the daily loss or peak-to-current account drawdown limit. Existing holdings remain exposed.',
+ 'Order / balance limits':'Checks exchange minimums, maximum order size, liquidity, USD reserve and portfolio allocation.',
+ 'Automatic trader':'Use Start to run automatic paper decisions.', 'Pause state':'Resume to permit paper trades.',
+ 'Threshold settings':'Apply slider changes before the engine uses them.',
+ 'Automatic route priority':'Only the first eligible route in the engine priority order trades in this cycle.',
+}
+
+def slider_value(key,value):
+    return float(value) if key in ('cooldown_seconds','target_profit_usd') else float(value)*100
+
+def slider_text(key,value):
+    return f'{value:g} s' if key=='cooldown_seconds' else (f'${value:.2f}' if key=='target_profit_usd' else f'{value:.2f}%')
 
 class Controls:
     def __init__(self,owner,parent,manual_parent):
         self.owner=owner
         self.snapshots=None
+        self.exchange=Kraken()
+        self.last_request=0
         self.dirty=False
         self.initializing=True
         self.evaluation_busy=False
@@ -66,19 +103,22 @@ class Controls:
         self.table.bind('<<TreeviewSelect>>',self.show_check)
         self.check_detail=owner.label(parent,'Readiness = checks passed, not a probability.',fg=MUTED,size=8,anchor='w',wraplength=500,justify='left')
         self.check_detail.pack(fill='x',padx=12,pady=5)
-        owner.label(parent,'THRESHOLDS (% unless marked) — apply to trader',fg=MUTED,size=8,bold=True).pack(anchor='w',padx=12)
+        owner.label(parent,'SLIDERS — hover/click a label for explanation',fg=MUTED,size=8,bold=True).pack(anchor='w',padx=12)
         for key,title,low,high,resolution in SLIDERS:
             row=tk.Frame(parent,bg=PANEL)
             row.pack(fill='x',padx=12,pady=3)
-            owner.label(row,title,size=8,width=23,anchor='w').pack(side='left')
-            variable=tk.DoubleVar(value=float(owner.config[key])/60 if key=='cooldown_seconds' else float(owner.config[key])*100)
+            title_label=owner.label(row,title,size=8,width=29,anchor='w')
+            title_label.pack(side='left')
+            title_label.bind('<Enter>',lambda event,k=key:self.check_detail.config(text=HELP[k]))
+            title_label.bind('<Button-1>',lambda event,k=key:self.check_detail.config(text=HELP[k]))
+            variable=tk.DoubleVar(value=slider_value(key,owner.config[key]))
             self.slider_vars[key]=variable
             scale=tk.Scale(row,from_=min(low,variable.get()),to=max(high,variable.get()),resolution=resolution,
                            variable=variable,orient='horizontal',showvalue=False,length=150,
                            bg=PANEL,fg=TEXT,troughcolor=BORDER,highlightthickness=0,bd=0,
                            command=lambda value,k=key:self.changed(k))
             scale.pack(side='left',fill='x',expand=True)
-            label=owner.label(row,(f'{variable.get():g} min' if key=='cooldown_seconds' else f'{variable.get():.2f}%'),size=8,width=8,anchor='e')
+            label=owner.label(row,slider_text(key,variable.get()),size=8,width=8,anchor='e')
             label.pack(side='right')
             self.slider_labels[key]=label
             badge=owner.label(row,'—',fg=MUTED,size=8,width=5)
@@ -92,6 +132,8 @@ class Controls:
         self.settings_status.pack(side='left',padx=10)
         self.initializing=False
         self.build_manual(manual_parent)
+        owner.button(manual_parent,'Export analysis report (.txt)',self.export_report).pack(anchor='w',padx=12,pady=8)
+        owner.label(manual_parent,'Includes all fills, recorded decision metrics and current account outcome. No credentials.',fg=MUTED,size=8,wraplength=600).pack(anchor='w',padx=12,pady=(0,12))
 
     def build_manual(self,parent):
         owner=self.owner
@@ -117,12 +159,13 @@ class Controls:
         self.manual_status.pack(fill='x',padx=12,pady=(2,12))
 
     def pending(self):
-        return {key:(int(variable.get()*60) if key=='cooldown_seconds' else str(Decimal(str(variable.get()))/100)) for key,variable in self.slider_vars.items()}
+        return {key:(int(v.get()) if key=='cooldown_seconds' else str(Decimal(str(v.get()))/(1 if key=='target_profit_usd' else 100))) for key,v in self.slider_vars.items()}
 
     def changed(self,key):
         if self.initializing:
             return
-        self.slider_labels[key].config(text=f'{self.slider_vars[key].get():g} min' if key=='cooldown_seconds' else f'{self.slider_vars[key].get():.2f}%')
+        self.slider_labels[key].config(text=slider_text(key,self.slider_vars[key].get()))
+        self.check_detail.config(text=HELP[key])
         self.dirty=any(Decimal(self.pending()[key])!=Decimal(self.owner.config[key]) for key in self.slider_vars)
         self.settings_status.config(text='Unsaved preview — Apply to activate' if self.dirty else 'Saved settings active',fg=BLUE if self.dirty else MUTED)
 
@@ -131,7 +174,7 @@ class Controls:
             with trade_lock(self.owner.db_path,blocking=False):
                 self.owner.config=save_thresholds(self.owner.db,self.owner.base_config,self.pending())
             self.dirty=False
-            self.settings_status.config(text='Applied; next 5m evaluation uses these settings',fg=GREEN)
+            self.settings_status.config(text='Applied; next 10s evaluation uses these settings',fg=GREEN)
             if self.snapshots is None or time.time()-min(s.observed_at for s in self.snapshots.values())>50:
                 self.evaluate_now()
         except Exception as exc:
@@ -140,12 +183,13 @@ class Controls:
     def evaluate_now(self):
         if self.evaluation_busy:
             return
+        self.last_request=time.time()
         self.evaluation_busy=True
         self.evaluate_button.config(state='disabled',text='Evaluating…')
         self.summary.config(text='Fetching fresh candles and order books…',fg=MUTED)
         def work():
             try:
-                value=dict(snapshots=fetch_snapshots(self.owner.base_config))
+                value=dict(snapshots=fetch_snapshots(self.owner.base_config,self.exchange))
             except Exception as exc:
                 value=dict(error=str(exc))
             self.owner.messages.put(('evaluation_result',value))
@@ -191,6 +235,8 @@ class Controls:
                 self.manual_status.config(text=f'{action}: {event["side"].upper()} {quantity(event["quantity"])} {event["symbol"]}\nValue {money(event["notional"])} · fee {money(event["fee"])} · USD after {money(event["cash_after"])}',fg=GREEN)
 
     def refresh(self,state,paused,running):
+        if time.time()-self.last_request>=10 and not self.evaluation_busy:
+            self.evaluate_now()
         if self.snapshots is None:
             return
         now=time.time()
@@ -207,7 +253,7 @@ class Controls:
                 chosen_label=report['candidates'][report['chosen']]['label']
                 checks.append(check('Automatic route priority','Another route has priority',chosen_label,False))
             self.last_checks=checks
-            labels=dict(entry_return='Destination 4h gain',min_recent_return='Destination 1h gain',take_profit_return='Source 4h gain',slowdown_margin='Momentum slowdown',volatility_ratio='Destination / source volatility',max_spread='Destination spread',cooldown_seconds='Cooldown')
+            labels=dict(target_profit_usd='Net profit on sold portion' if '→' in candidate['label'] else 'Entry profit scenario',entry_return='Destination 4h gain',min_recent_return='Destination 1h gain',take_profit_return='Source 4h gain',slowdown_margin='Momentum slowdown',volatility_ratio='Destination / source volatility',max_spread='Destination spread',cooldown_seconds='Cooldown')
             for key,badge in self.slider_status.items():
                 item=next((item for item in checks if item['label']==labels.get(key)),None)
                 badge.config(text=('PASS' if item['passed'] else 'FAIL') if item else ('SIZE' if key=='rotation_fraction' else 'N/A'),fg=(GREEN if item['passed'] else RED) if item else MUTED)
@@ -243,4 +289,19 @@ class Controls:
         selected=self.table.selection()
         if selected and int(selected[0])<len(self.last_checks):
             item=self.last_checks[int(selected[0])]
-            self.check_detail.config(text=f'{item["label"]}: {item["actual"]}. Required: {item["required"]}. Attainment {item["attainment"]:g}%. Readiness is not a probability.')
+            self.check_detail.config(text=METRIC_HELP.get(item['label'],'')+'\n'+f'{item["label"]}: {item["actual"]}. Required: {item["required"]}. Attainment {item["attainment"]:g}%. Readiness is not a probability.')
+
+    def export_report(self):
+        if not self.snapshots:
+            self.manual_status.config(text='Evaluate first to obtain fresh prices for the report.',fg=RED)
+            self.evaluate_now()
+            return
+        try:
+            report=build_report(self.owner.db,self.owner.base_config,self.snapshots,time.time())
+            path=filedialog.asksaveasfilename(parent=self.owner.root,defaultextension='.txt',initialfile='cryptoW-analysis.txt',filetypes=[('Text document','*.txt')])
+            if path:
+                from pathlib import Path
+                Path(path).write_text(report,encoding='utf-8')
+                self.manual_status.config(text='Analysis report saved: '+path,fg=GREEN)
+        except Exception as exc:
+            self.manual_status.config(text='Report unavailable: '+str(exc),fg=RED)

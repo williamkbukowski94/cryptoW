@@ -1,0 +1,90 @@
+import copy
+import json
+from dataclasses import replace
+from pathlib import Path
+import tempfile
+import unittest
+from rotator.core import DEFAULTS, D, initial_state, step, upgrade_settings, validate
+from rotator.__main__ import demo_snapshots
+from rotator.evaluation import evaluate
+from rotator.operations import manual_order
+from rotator.reporting import build_report
+from rotator.storage import connect, load, effective_config
+from rotator.control_panel import slider_value, slider_text
+
+NOW=1800000000.0
+
+class ProfitTests(unittest.TestCase):
+    def setUp(self):
+        self.c=copy.deepcopy(DEFAULTS)
+        self.s=demo_snapshots(NOW)
+        self.state=initial_state(self.c)
+
+    def test_dollar_target_rejects_entry_without_mutating_state(self):
+        self.c['target_profit_usd']='100'
+        report=evaluate(self.state,self.s,self.c,NOW)
+        self.assertIsNone(report['chosen'])
+        self.assertTrue(any(c['label']=='Entry profit scenario' and not c['passed'] for c in report['best']['checks']))
+        self.assertFalse(self.state['positions'])
+
+    def test_same_bar_can_be_reconsidered_after_ten_seconds(self):
+        self.c['fee_rate']='.001'
+        first=step(self.state,self.s,self.c,NOW)
+        self.assertEqual(first[0]['kind'],'paper_fill')
+        self.assertEqual(step(self.state,self.s,self.c,NOW+9)[0]['kind'],'skip')
+        # A premature check does not postpone the next eligible interval.
+        later={s:replace(v,observed_at=NOW+10) for s,v in self.s.items()}
+        second=step(self.state,later,self.c,NOW+10)
+        self.assertEqual(second[0]['kind'],'paper_fill')
+        self.assertEqual(second[0]['decision_context']['evaluated_at'],NOW+10)
+
+    def test_context_records_actual_settings_and_checks(self):
+        event=step(self.state,self.s,self.c,NOW)[0]
+        ctx=event['decision_context']
+        self.assertEqual(ctx['settings']['target_profit_usd'],'0.01')
+        self.assertTrue(all(c['passed'] for c in ctx['checks']))
+        self.assertEqual(len(ctx['signals']),5)
+        self.assertIn('bid',ctx['quotes']['BTC/USD'])
+
+    def test_invalid_profit_and_poll_settings(self):
+        for value in ('0','-1','NaN','Infinity'):
+            with self.assertRaises(ValueError):
+                validate({**self.c,'target_profit_usd':value})
+        with self.assertRaises(ValueError):
+            validate({**self.c,'poll_seconds':9})
+
+    def test_upgrade_preserves_custom_cooldown(self):
+        self.assertEqual(upgrade_settings(dict(settings_version=2,poll_seconds=300,cooldown_seconds=600))['cooldown_seconds'],600)
+        self.assertEqual(upgrade_settings(dict(settings_version=2,poll_seconds=300,cooldown_seconds=14400))['cooldown_seconds'],10)
+        self.assertEqual(slider_value('target_profit_usd','.01'),.01)
+        self.assertEqual(slider_text('target_profit_usd',.01),'$0.01')
+        self.assertEqual(slider_value('cooldown_seconds',10),10)
+
+    def test_export_consistent_fresh_and_legacy_records(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'paper.db'
+            db=connect(path)
+            try:
+                load(db,self.c)
+                manual_order(path,self.c,'BTC/USD','buy','2',execute=True,snapshots=self.s,now=NOW)
+                with db:
+                    db.execute('INSERT INTO events(time,value) VALUES (?,?)',(NOW,json.dumps(dict(kind='paper_fill',side='buy'))))
+                text=build_report(db,self.c,self.s,NOW)
+                data=json.loads(text.split('\n\n',1)[1])
+                self.assertEqual(len(data['history']),2)
+                self.assertTrue(data['history'][0]['decision_context']['automatic_checks_bypassed'])
+                self.assertIn('Unavailable',data['history'][1]['decision_context'])
+                self.assertIn('unrealized_pnl',data['account']['positions']['BTC/USD'])
+                self.assertEqual(data['mode'],'PAPER SIMULATION')
+                with self.assertRaisesRegex(ValueError,'stale quote'):
+                    build_report(db,self.c,self.s,NOW+61)
+            finally:
+                db.close()
+
+    def test_legacy_saved_default_cooldown_migrates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db=connect(Path(tmp)/'p.db')
+            with db:
+                db.execute('INSERT INTO settings VALUES (1,?)',(json.dumps(dict(cooldown_seconds=14400)),))
+            self.assertEqual(effective_config(db,self.c)['cooldown_seconds'],10)
+            db.close()

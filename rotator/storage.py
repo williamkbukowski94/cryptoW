@@ -48,7 +48,7 @@ def commit(db, state, events):
 
 
 THRESHOLD_KEYS = ('entry_return', 'min_recent_return', 'take_profit_return',
-                  'slowdown_margin', 'volatility_ratio', 'max_spread', 'rotation_fraction', 'cooldown_seconds')
+                  'slowdown_margin', 'volatility_ratio', 'max_spread', 'rotation_fraction', 'cooldown_seconds', 'target_profit_usd')
 
 
 def effective_config(db, base):
@@ -59,6 +59,8 @@ def effective_config(db, base):
         values = json.loads(row[0])
         if set(values) - set(THRESHOLD_KEYS):
             raise ValueError('Unknown saved threshold settings')
+        if 'target_profit_usd' not in values and values.get('cooldown_seconds')==14400:
+            values['cooldown_seconds']=10
         config.update(values)
     validate(config)
     return config

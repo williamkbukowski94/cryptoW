@@ -38,6 +38,7 @@ def market_worker(symbols, messages, stop):
     history_bucket = int(time.time()//300)
     backoff = 2
     while not stop.is_set():
+        started=time.monotonic()
         try:
             if markets is None:
                 markets = exchange.markets(symbols)
@@ -57,7 +58,7 @@ def market_worker(symbols, messages, stop):
             messages.put(('error', str(exc)))
             stop.wait(backoff)
             backoff = min(30, backoff * 2)
-        stop.wait(0.05)
+        stop.wait(max(0,10-(time.monotonic()-started)))
 
 
 class CoinChart(tk.Canvas):
@@ -84,7 +85,7 @@ class CoinChart(tk.Canvas):
         self.create_line(12,h-1,w-12,h-1, fill=BORDER)
         self.create_text(16,24,text=self.symbol.split('/')[0],fill=TEXT,anchor='w',font=('DejaVu Sans',12,'bold'))
         self.create_text(16,47,text='USD',fill=MUTED,anchor='w',font=('DejaVu Sans',8))
-        fresh = self.quote and self.now-self.quote['observed_at'] <= 10
+        fresh = self.quote and self.now-self.quote['observed_at'] <= 30
         last = self.quote['last'] if fresh else None
         self.create_text(w-16,24,text=price(last),fill=TEXT if fresh else MUTED,anchor='e',font=('DejaVu Sans',12,'bold'))
         if self.series:
@@ -263,7 +264,7 @@ class Dashboard:
         derivative_panel.pack(fill='x')
         heading = tk.Frame(derivative_panel,bg=PANEL)
         heading.pack(fill='x',padx=16,pady=(10,4))
-        self.label(heading,'PRICE DERIVATIVES',size=10,bold=True).pack(side='left')
+        self.label(heading,'SELECTED COIN · PAST 24 HOURS',size=10,bold=True).pack(side='left')
         self.selected_coin = tk.StringVar(value=self.config['symbols'][0])
         selector = ttk.Combobox(heading,textvariable=self.selected_coin,
                                 values=self.config['symbols'],state='readonly',width=12)
@@ -274,11 +275,13 @@ class Dashboard:
         charts = tk.Frame(derivative_panel,bg=PANEL)
         charts.pack(fill='x')
         charts.columnconfigure(0,weight=1)
-        charts.columnconfigure(1,weight=1)
+        self.selected_price = CoinChart(charts,self.config['symbols'][0])
+        self.selected_price.grid(row=0,column=0,sticky='ew',padx=8)
+        self.label(charts,'Price above; speed and acceleration below. Derivatives use 5m samples, grouped into 15m candles.',fg=MUTED,size=8,wraplength=650).grid(row=1,column=0,sticky='w',padx=16)
         self.derivative_charts = []
-        for column,(title,units) in enumerate([('VELOCITY / first derivative','USD/min'),('ACCELERATION / second derivative','USD/min²')]):
+        for column,(title,units) in enumerate([('PRICE SPEED · positive = rising','USD/min'),('SPEED CHANGE · positive = accelerating','USD/min²')]):
             frame = tk.Frame(charts,bg=PANEL)
-            frame.grid(row=0,column=column,sticky='nsew',padx=(8,8))
+            frame.grid(row=column+2,column=0,sticky='nsew',padx=(8,8))
             self.label(frame,title,fg=MUTED,size=9,bold=True).pack(anchor='w',padx=8)
             chart = DerivativeChart(frame,units)
             chart.pack(fill='x',pady=(0,5))
@@ -432,11 +435,11 @@ class Dashboard:
             status = 'Market connection issue — retrying: '+self.last_error[:100]
         elif latest:
             age = max(0,int(now-latest))
-            status = f'Kraken tickers · last received {age}s ago · '+('LIVE' if age<=10 else 'STALE')
+            status = f'Kraken tickers · last received {age}s ago · '+('LIVE' if age<=30 else 'STALE')
         else:
             status = 'Loading Kraken markets and 24-hour history…'
         self.render_derivatives(now)
-        self.market_status.config(text=status,fg=GREEN if latest and now-latest<=10 and not self.last_error else MUTED)
+        self.market_status.config(text=status,fg=GREEN if latest and now-latest<=30 and not self.last_error else MUTED)
         try:
             self.refresh_account()
         except Exception as exc:
@@ -447,6 +450,8 @@ class Dashboard:
         now = time.time() if now is None else now
         symbol = self.selected_coin.get()
         series = self.history.get(symbol,[])
+        self.selected_price.symbol=symbol
+        self.selected_price.render(self.history.get(symbol,[]),[],self.quotes.get(symbol),now)
         velocity,acceleration = derivatives(series)
         for chart,points in zip(self.derivative_charts,(velocity,acceleration)):
             chart.render(candles(points,now),now)

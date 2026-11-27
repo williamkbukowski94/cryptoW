@@ -43,7 +43,7 @@ def portfolio_view(state, symbols, quotes, now):
         holding = state['positions'].get(symbol, {'quantity':'0', 'cost':'0'})
         q = D(holding['quantity'])
         quote = quotes.get(symbol)
-        fresh = quote is not None and 0 <= now - quote['observed_at'] <= 10
+        fresh = quote is not None and 0 <= now - quote['observed_at'] <= 30
         value = q * quote['bid'] if fresh else (D(0) if q == 0 else None)
         if value is None:
             complete = False

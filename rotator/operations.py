@@ -22,8 +22,8 @@ def trade_lock(path, blocking=True):
             fcntl.flock(handle,fcntl.LOCK_UN)
 
 
-def fetch_snapshots(base):
-    exchange=Kraken()
+def fetch_snapshots(base, exchange=None):
+    exchange=exchange or Kraken()
     markets=exchange.markets(base['symbols'])
     return {symbol:exchange.snapshot(market) for symbol,market in markets.items()}
 
@@ -57,6 +57,10 @@ def manual_order(path,base,symbol,side,notional,execute=False,snapshots=None,now
             price=snapshot.ask*(1+D(config['slippage_rate'])) if side=='buy' else snapshot.bid*(1-D(config['slippage_rate']))
             event=fill(trial,snapshot,side,amount/price,{**config,'_snapshots':snapshots})
             event.update(origin='manual',reason=f'Manual paper {side}: user requested ${amount} order value; fees additional')
+            from .evaluation import evaluate, public_report
+            event['decision_context']=dict(settings=config, automatic_checks_bypassed=True,
+                evaluation=public_report(evaluate(state,snapshots,config,now)),
+                equity_before=str(equity(state,snapshots)),equity_after=str(equity(trial,snapshots)))
             trial['last_trade']=now
             trial['equity']=str(equity(trial,snapshots))
             if execute:

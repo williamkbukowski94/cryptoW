@@ -29,7 +29,7 @@ class PresentationTests(unittest.TestCase):
         state=initial_state(DEFAULTS)
         state['positions']['BTC/USD']={'quantity':'.1','cost':'5'}
         quotes={'BTC/USD':dict(bid=D('100'),observed_at=100)}
-        self.assertIsNone(portfolio_view(state,DEFAULTS['symbols'],quotes,111)['equity'])
+        self.assertIsNone(portfolio_view(state,DEFAULTS['symbols'],quotes,131)['equity'])
 
     def test_cash_only_account_has_value_without_quotes(self):
         self.assertEqual(portfolio_view(initial_state(DEFAULTS),DEFAULTS['symbols'],{},100)['equity'],D('20'))

@@ -49,8 +49,14 @@ class Kraken:
 
     def __init__(self):
         self.last_request = 0.0
+        self.cache = {}
 
     def _get(self, method, **params):
+        ttl = 60 if method in ('AssetPairs','SystemStatus') else (300 if method=='OHLC' else 0)
+        key=(method,tuple(sorted(params.items())),int(time.time()//300) if method=='OHLC' else 0)
+        cached=self.cache.get(key)
+        if cached and time.monotonic()-cached[0]<ttl:
+            return cached[1]
         # Sequential requests, spaced conservatively. GETs only: no account access.
         time.sleep(max(0, 1.1 - (time.monotonic() - self.last_request)))
         self.last_request = time.monotonic()
@@ -60,6 +66,9 @@ class Kraken:
             payload = json.load(response)
         if payload.get('error'):
             raise RuntimeError('Kraken: ' + ', '.join(payload['error']))
+        if len(self.cache)>100:
+            self.cache.clear()
+        self.cache[key]=(time.monotonic(),payload['result'])
         return payload['result']
 
     def markets(self, symbols):

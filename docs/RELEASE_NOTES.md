@@ -1,16 +1,9 @@
-cryptoW 0.5.0 adds decision evaluation, persistent threshold sliders, and manual paper trading.
+# cryptoW 0.6.0
 
-- Evaluate fresh data for every buy/rotation route, with actual/required values,
-  capped threshold-attainment percentages, red/green checks and overall readiness.
-  Readiness is checks passed, not a forecast probability.
-- Tune gains, slowdown, volatility, spread, rotation size and cooldown; Apply saves
-  settings used by the running automatic trader. The GUI and trader share one
-  evaluator, including all execution and risk gates.
-- Preview or explicitly place manual paper buy/sell orders. Account balances,
-  fees, cost basis and trade journal update atomically; the feed identifies manual
-  fills. Manual fills bypass signals/cooldown and restart the automatic cooldown.
-- Add a scrolling dashboard so every panel remains accessible on smaller screens.
+- 10-second target decision/market refresh cadence; repeat decisions within a five-minute bar are allowed. Default cooldown becomes 10 seconds; custom cooldowns are retained.
+- USD net-profit slider ($0.01–$1.00), enforced on the actual sold slice including destination purchase fee. New entries have an explicitly hypothetical last-hour-repeat cost hurdle.
+- Clearer slider labels, contextual explanations, and selected price above speed/acceleration charts.
+- Export text analysis reports with full trade history, captured decision metrics/settings, and fresh account valuation. Earlier unrecorded metrics are marked unavailable.
+- Paper only. No private Kraken access, real orders, guaranteed profit, or automatic AI tuning.
 
-Close cryptoW, download the `.deb` asset, open it in App Center and choose Install.
-Then reopen cryptoW from Applications. Existing balances and journals are preserved.
-No terminal is required. This release still cannot place real-money orders.
+Close the previous app before installing the new .deb. Existing paper balances and history are preserved. The original JSON settings are backed up before migration. Default fee assumptions remain configurable estimates, not your verified Kraken account fee tier.

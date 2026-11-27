@@ -26,7 +26,7 @@ class EngineTests(unittest.TestCase):
         self.assertLessEqual(D(event['notional']), D('8'))
         self.assertGreaterEqual(D(self.state['cash']), D('4'))
 
-    def test_duplicate_candle_never_trades(self):
+    def test_duplicate_evaluation_never_trades(self):
         step(self.state, self.s, self.c, NOW)
         cash = self.state['cash']
         self.assertIn('already evaluated', step(self.state, self.s, self.c, NOW)[0]['reason'])
@@ -145,6 +145,23 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(D(self.state['positions']['BTC/USD']['quantity']), D('.0375'))
         self.assertIn('ETH/USD', self.state['positions'])
 
+    def test_rotation_target_counts_new_purchase_fee(self):
+        from rotator.evaluation import evaluate
+        self.rotation_setup()
+        report=evaluate(self.state,self.s,self.c,NOW)
+        plan=report['candidates'][report['chosen']]
+        sold,bought=plan['events'][:2]
+        after_fee=D(sold['realized_pnl'])-D(bought['fee'])
+        self.c['target_profit_usd']=str(after_fee+D('.000001'))
+        blocked=evaluate(self.state,self.s,self.c,NOW)
+        same=next(c for c in blocked['candidates'] if c['label']==plan['label'])
+        self.assertFalse(same['ready'])
+        self.assertTrue(any(c['label']=='Net profit on sold portion' and not c['passed'] for c in same['checks']))
+        self.c['target_profit_usd']=str(after_fee)
+        allowed=evaluate(self.state,self.s,self.c,NOW)
+        same=next(c for c in allowed['candidates'] if c['label']==plan['label'])
+        self.assertTrue(same['ready'])
+
     def test_failed_second_leg_rolls_back_paper_rotation(self):
         self.rotation_setup()
         snap = self.s['ETH/USD']
@@ -157,6 +174,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(self.state['fees'], '0')
 
     def test_new_five_minute_candle_is_evaluated(self):
+        self.c['fee_rate']='.001'  # Fixture opportunity covers the new entry cost hurdle.
         self.c['cooldown_seconds'] = 1
         step(self.state, self.s, self.c, NOW)
         later = {name: replace(s, observed_at=NOW+300,

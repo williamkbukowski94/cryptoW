@@ -30,7 +30,7 @@ def prepare():
         original = json.loads(config.read_text())
         upgraded = upgrade_settings(original)
         if upgraded != original:
-            backup = config.with_name('config.pre-0.4.0.json')
+            backup = config.with_name('config.pre-0.6.0.json')
             try:
                 with backup.open('x') as stream:
                     json.dump(original, stream, indent=2)

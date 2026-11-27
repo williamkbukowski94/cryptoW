@@ -42,9 +42,9 @@ class DesktopPathsTests(unittest.TestCase):
                 path.write_text(json.dumps(old))
                 prepare()
                 upgraded=json.loads(path.read_text())
-                self.assertEqual(upgraded['poll_seconds'],300)
+                self.assertEqual(upgraded['poll_seconds'],10)
                 self.assertEqual(upgraded['max_order_usd'],'6')
-                self.assertEqual(json.loads((path.parent/'config.pre-0.4.0.json').read_text()),old)
+                self.assertEqual(json.loads((path.parent/'config.pre-0.6.0.json').read_text()),old)
 
     def test_relative_xdg_values_ignored(self):
         with patch.dict(os.environ,{'XDG_DATA_HOME':'relative-data','XDG_CONFIG_HOME':'relative-config'},clear=True):

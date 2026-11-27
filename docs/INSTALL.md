@@ -1,3 +1,7 @@
+## Version 0.6.0 controls
+
+Market and decision updates target 10 seconds, subject to network latency. Trend bars remain five minutes. Apply the USD net-profit slider and cooldown (seconds) to change the running trader. Select a metric row or click/hover a slider label for its explanation. Export analysis report saves a .txt file via the file picker; fetch fresh evaluation data first. See the README for cost assumptions and reporting definitions. Prior version instructions below describe historical UI versions.
+
 # Install cryptoW on Ubuntu 26.04
 
 ## Install with the mouse

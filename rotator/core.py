@@ -15,8 +15,8 @@ DEFAULTS = {
     'entry_return': '0.01', 'take_profit_return': '0.03',
     'min_recent_return': '0', 'slowdown_margin': '0',
     'rotation_fraction': '0.25', 'volatility_ratio': '0.80',
-    'cooldown_seconds': 14400, 'daily_loss_usd': '1',
-    'max_drawdown_fraction': '0.10', 'poll_seconds': 300, 'settings_version': 2,
+    'target_profit_usd': '0.01', 'cooldown_seconds': 10, 'daily_loss_usd': '1',
+    'max_drawdown_fraction': '0.10', 'poll_seconds': 10, 'settings_version': 3,
 }
 
 BAR_SECONDS = 300
@@ -31,6 +31,11 @@ def upgrade_settings(settings):
         if result.get('poll_seconds', 900) == 900:
             result['poll_seconds'] = 300
         result['settings_version'] = 2
+    if result.get('settings_version', 1) < 3:
+        result['poll_seconds'] = 10
+        if result.get('cooldown_seconds', 14400) == 14400:
+            result['cooldown_seconds'] = 10
+        result['settings_version'] = 3
     return result
 
 
@@ -43,7 +48,7 @@ def validate(c):
         raise ValueError('Supply unique symbols')
     if any(not s.endswith('/USD') for s in c['symbols']):
         raise ValueError('Only USD-quoted spot markets are supported')
-    for key in ('initial_usd', 'max_order_usd', 'cash_reserve_usd', 'daily_loss_usd'):
+    for key in ('initial_usd', 'max_order_usd', 'cash_reserve_usd', 'daily_loss_usd', 'target_profit_usd'):
         value = D(str(c[key]))
         if not value.is_finite() or value <= 0:
             raise ValueError(f'{key} must be finite and positive')
@@ -65,8 +70,8 @@ def validate(c):
     for key in ('max_positions', 'cooldown_seconds', 'poll_seconds'):
         if type(c[key]) is not int or c[key] <= 0:
             raise ValueError(f'{key} must be a positive integer')
-    if c['poll_seconds'] < 30:
-        raise ValueError('poll_seconds must be at least 30')
+    if c['poll_seconds'] < 10:
+        raise ValueError('poll_seconds must be at least 10')
 
 
 def initial_state(c):
@@ -176,11 +181,12 @@ def step(state, snapshots, config, now):
         reason = '; '.join(failures) or 'No qualifying rotation or initial entry'
         if updated['halted'] or updated['daily_halted']:
             reason = 'Loss limit reached; new orders halted (holdings remain exposed)'
-        elif report['candle'] <= state['last_candle']:
-            reason = 'This completed candle was already evaluated'
+        elif now < state.get('last_evaluation', 0) + config['poll_seconds']:
+            reason = 'This evaluation interval was already evaluated'
         elif state['last_trade'] and now-state['last_trade'] < config['cooldown_seconds']:
             reason = 'Trade cooldown active'
         events = [dict(kind='skip',reason=reason)]
+    updated['last_evaluation'] = now if now >= state.get('last_evaluation', 0)+config['poll_seconds'] else state.get('last_evaluation', 0)
     updated['last_candle'] = max(state['last_candle'], report['candle'])
     state.clear()
     state.update(updated)

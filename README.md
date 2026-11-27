@@ -12,7 +12,7 @@ real orders, or withdraw money.** No API keys or deposits are needed.
 ## Install without a terminal
 
 1. Open [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-2. Download **cryptow_0.5.0_all.deb**.
+2. Download **cryptow_0.6.0_all.deb**.
 3. Open the downloaded file with **App Center**, click **Install**, and authenticate.
 4. Search for **cryptoW** in Ubuntu's Applications overview and click its icon.
 
@@ -34,8 +34,8 @@ candidate build workflow, and publisher-account setup still required for a listi
   charts, with signed USD/min and USD/min² axes and hoverable OHLC values.
 - Start paper trader and Pause/Resume controls; saved state survives restarts.
 
-The display refreshes every second. One batched Kraken ticker request covers all
-five coins roughly every 1.1 seconds plus network latency. Historical chart points
+The UI stays responsive each second; market tickers and decision evaluations refresh
+on a 10-second target cadence, plus network latency. One batched ticker request covers all five coins. Historical chart points
 are five-minute closes, extended with observed live ticks; they are not a historical
 one-second archive. Chart-history refreshes can delay an individual ticker update.
 Stale quotes are identified, and stale held-coin valuations become unavailable.
@@ -46,13 +46,13 @@ The new panel to the right of the derivative charts provides **Evaluate now**, a
 route selector, actual/required metric values, capped threshold-attainment percentages,
 and red/green checks. Overall readiness is the fraction of checks passing, **not a
 probability of a trade or profit**. Expired data, a stopped/paused trader, cooldown,
-a previously evaluated candle, and account limits all prevent an all-green route.
+an evaluation less than 10 seconds ago, and account limits all prevent an all-green route.
 
 Sliders control destination four-hour and one-hour gains, source gain, momentum
-slowdown, the volatility ratio, maximum spread, rotation slice, and cooldown in
-minutes. Adjusting sliders previews the checks; **Apply thresholds** saves them to
+slowdown, the volatility ratio, maximum spread, rotation slice, minimum net profit in USD, and cooldown in
+seconds. Adjusting sliders previews the checks; **Apply thresholds** saves them to
 the account database. The running trader uses the same evaluator and saved settings
-on its next five-minute cycle. It selects the first fully eligible route; changing
+on its next 10-second cycle. It selects the first fully eligible route; changing
 sliders or clicking Evaluate does not force an extra trade between scheduled cycles.
 
 Manual Paper Trade supports buy/sell orders by USD value, a no-change preview, and
@@ -66,7 +66,7 @@ See [the control details and percentage definitions](docs/INSTALL.md#evaluation-
 
 ## Derivative charts
 
-Choose a coin in the Price Derivatives dropdown. Both charts cover the last day.
+Choose a coin in the selected-coin dropdown. Both charts cover the last day.
 From completed five-minute price closes, velocity is `(P(t)-P(t-5min))/5`, in
 USD/minute. Acceleration is `(v(t)-v(t-5min))/5`, in USD/minute². These are backward
 finite-difference estimates with sampling lag, not exact instantaneous derivatives.
@@ -79,15 +79,36 @@ Zero separates rising/falling prices in velocity, and increasing/decreasing velo
 in acceleration. Candle color describes close versus open within that candle; it
 is not a buy/sell recommendation. Both charts refresh their source history after
 each five-minute close, show the sample timestamp, and identify stale data. The
-per-second live ticker is displayed separately. Derivatives are display-only and do
+10-second live ticker is displayed separately. Derivatives are display-only and do
 not introduce new trading conditions.
 
 ## Initial trading rules
 
-Decisions run every **five minutes**, once per completed five-minute candle. The
-four-hour trend windows, one-hour momentum comparisons, and four-hour post-trade
-cooldown retain their previous durations. More frequent evaluation does not force
-more frequent trades.
+Decisions target **every 10 seconds**, including within the same five-minute bar.
+Trend context still uses completed five-minute closes over four hours and one hour;
+this is not a validated short-term price predictor. Fresh order books update cost
+and gain checks. The default post-trade cooldown is 10 seconds; custom longer
+cooldowns are preserved on upgrade. Slow responses delay checks; cycles never overlap.
+
+The USD profit slider defaults to **$0.01**, ranging from $0.01 to $1.00. A rotation
+must realize that gain on the actual rounded portion sold, after its allocated
+entry cost, exit fee/slippage and the new destination purchase fee. A new entry
+requires a hypothetical repeat of the last hour's rise to cover its round-trip
+costs plus the target. This scenario is a cost screen, **not expected profit or a
+forecast**. No setting guarantees frequent profitable trades. Small slices and
+minimum orders can block trades. Manual orders intentionally bypass profit signals.
+
+Click or hover a slider label for its units, period, meaning and direction; select
+an evaluation row for its explanation. The selected coin's price sits above its
+speed and acceleration charts, all covering the past day.
+
+**Export analysis report (.txt)** saves the complete fill and settings history,
+recorded decision-time checks/signals/quotes/settings for new fills, and a fresh
+account-wide valuation with realized and unrealized results. Older missing metrics
+are explicitly unavailable. The report distinguishes current account outcomes from
+individual trade attribution and includes guidance for ChatGPT to suggest testable
+settings changes. Suggestions are never applied automatically. Export requires
+fresh full-watchlist data; click Evaluate now if the report is stale.
 
 Start with $20 simulated USD, keep a $4 reserve, and hold at most two coins. Initial
 entries require a positive four-hour trend and nonnegative last-hour return.

@@ -20,11 +20,12 @@
   "take_profit_return": "0.03",
   "rotation_fraction": "0.25",
   "volatility_ratio": "0.80",
-  "cooldown_seconds": 14400,
+  "cooldown_seconds": 10,
   "daily_loss_usd": "1",
   "max_drawdown_fraction": "0.10",
-  "poll_seconds": 300,
-  "settings_version": 2,
+  "poll_seconds": 10,
+  "settings_version": 3,
   "min_recent_return": "0",
-  "slowdown_margin": "0"
+  "slowdown_margin": "0",
+  "target_profit_usd": "0.01"
 }

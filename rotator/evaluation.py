@@ -53,8 +53,9 @@ def common_checks(state,updated,candle,config,now,paused,running):
         check('Market data','Fresh, aligned five-minute bars','Valid full watchlist',True),
         check('Loss limits','Halted' if updated['halted'] or updated['daily_halted'] else 'Within limits',
               'Within daily / drawdown limits',not updated['halted'] and not updated['daily_halted']),
-        check('New candle',str(candle),'Not previously evaluated',candle>state['last_candle']),
-        check('Cooldown',f'{max(0,elapsed)/60:.1f} min elapsed',f'≥ {config["cooldown_seconds"]/60:g} min',
+        check('Evaluation interval',f'{now-state.get("last_evaluation",0):.0f}s since check',
+              f'≥ {config["poll_seconds"]} seconds',now>=state.get('last_evaluation',0)+config['poll_seconds']),
+        check('Cooldown',f'{max(0,elapsed):.0f} seconds elapsed',f'≥ {config["cooldown_seconds"]} seconds',
               elapsed>=config['cooldown_seconds'],elapsed/config['cooldown_seconds']*100),
     ]
 
@@ -80,6 +81,14 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
     def finish(label,checks,trial,events,error):
         checks.append(check('Order / balance limits',error or 'Order simulation passed',
                             'Minimums, size, liquidity, reserve, allocation',error is None))
+        for event in events:
+            if event['kind']=='paper_fill':
+                event['decision_context'] = dict(evaluated_at=now, route=label,
+                    settings={k:v for k,v in config.items() if not k.startswith('_')},
+                    checks=copy.deepcopy(checks),
+                    signals={key:{name:str(getattr(sig,name)) for name in ('change','recent','previous','volatility')} for key,sig in signals.items()},
+                    quotes={key:dict(bid=str(snap.bid),ask=str(snap.ask),observed_at=snap.observed_at) for key,snap in snapshots.items()},
+                    equity_before=str(equity(state,snapshots)), equity_after=trial['equity'] if trial else None)
         ready=all(item['passed'] for item in checks)
         candidates.append(dict(label=label,checks=checks,ready=ready,
                                readiness=round(sum(item['passed'] for item in checks)/len(checks)*100),
@@ -112,9 +121,15 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
                 amount=D(holding['quantity'])*D(c['rotation_fraction'])
                 before=D(trial['cash'])
                 sold=fill(trial,snapshots[source],'sell',amount,c)
+                gain=D(sold['realized_pnl'])
+                target_profit=D(c['target_profit_usd'])
+                checks.append(check('Net profit on sold portion',f'${gain:.4f}',f'≥ ${target_profit:.2f} after entry/exit costs',gain>=target_profit, gain/target_profit*100))
                 proceeds=D(trial['cash'])-before
                 buy_price=snapshots[target].ask*(1+D(c['slippage_rate']))
                 bought=fill(trial,snapshots[target],'buy',proceeds/(buy_price*(1+D(c['fee_rate']))),c)
+                # Rotation also pays a new destination purchase fee.
+                gain-=D(bought['fee'])
+                checks[-1]=check('Net profit on sold portion',f'${gain:.4f}',f'≥ ${target_profit:.2f} including new purchase fee',gain>=target_profit,gain/target_profit*100)
                 reason=f'Automatic rotation {source} → {target}: all required checks passed'
                 sold['reason']=bought['reason']=reason
                 sold['origin']=bought['origin']='automatic'
@@ -137,6 +152,11 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
                        (D(trial['cash'])-D(c['cash_reserve_usd']))/(1+D(c['fee_rate'])),
                        equity(trial,snapshots)*D(c['max_allocation'])/(1+D(c['fee_rate'])))
             event=fill(trial,snapshots[target],'buy',budget/price,c)
+            # A historical scenario is a cost hurdle, never a forecast or guaranteed gain.
+            q=D(event['quantity'])
+            scenario=q*snapshots[target].bid*(1+max(D(0),signals[target].recent))*(1-D(c['slippage_rate']))*(1-D(c['fee_rate']))-D(event['notional'])-D(event['fee'])
+            goal=D(c['target_profit_usd'])
+            checks.append(check('Entry profit scenario',f'${scenario:.4f}',f'≥ ${goal:.2f} if last hour gain repeats',scenario>=goal,scenario/goal*100))
             event['reason']='Automatic initial entry: all required checks passed'
             event['origin']='automatic'
             trial['last_trade']=now
