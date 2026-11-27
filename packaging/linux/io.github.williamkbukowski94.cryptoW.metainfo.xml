@@ -19,5 +19,5 @@
   <provides><binary>cryptoW</binary></provides>
   <categories><category>Finance</category><category>Office</category></categories>
   <content_rating type="oars-1.1"/>
-  <releases><release version="0.10.4" date="2026-11-27"/></releases>
+  <releases><release version="0.10.5" date="2026-11-27"/></releases>
 </component>

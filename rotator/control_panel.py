@@ -381,5 +381,5 @@ class Controls:
         for symbol,snap in self.snapshots.items():
             buy=minimum_order(snap,'buy',config);sell=minimum_order(snap,'sell',config)
             budget=min(D(config['max_order_usd']),max(D(0),D(state['cash'])-D(config['cash_reserve_usd']))/(1+D(config['fee_rate'])),total*D(config['max_allocation'])/(1+D(config['fee_rate'])))
-            status=('Already held' if symbol in state['positions'] else 'Position cap' if len(state['positions'])>=config['max_positions'] else 'Order cap too low' if D(buy['minimum_notional'])>D(config['max_order_usd']) else 'Cash/allocation too low' if not minimum_order(snap,'buy',config,budget/D(buy['price']))['passed'] else 'Size eligible')
+            status=('Already held' if symbol in state['positions'] else 'Order cap too low' if D(buy['minimum_notional'])>D(config['max_order_usd']) else 'Cash/allocation too low' if not minimum_order(snap,'buy',config,budget/D(buy['price']))['passed'] else 'Size eligible')
             self.minimum_table.insert('','end',values=(symbol.split('/')[0],buy['required_quantity'],sell['required_quantity'],dollars_up(buy['minimum_notional']),dollars_up(buy['minimum_cash']),dollars_up(sell['minimum_notional']),status),tags=('ok' if status=='Size eligible' else 'blocked',))

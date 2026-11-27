@@ -11,7 +11,7 @@
   "initial_usd": "20",
   "max_order_usd": "8",
   "cash_reserve_usd": "4",
-  "max_positions": 2,
+  "max_positions": 0,
   "max_allocation": "0.50",
   "fee_rate": "0.008",
   "slippage_rate": "0.001",

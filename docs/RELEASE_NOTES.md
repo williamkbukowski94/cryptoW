@@ -1,14 +1,12 @@
-# cryptoW 0.10.4
+# cryptoW 0.10.5
 
-Add a live exchange-minimum table showing required buy/sell quantities, modeled
-minimum USD notionals, buy cash including fees, and size eligibility under current
-cash/reserve/order/allocation/position limits. Values are fetched, not hardcoded.
+Remove the position-count cap from both automatic and manual paper orders. All
+configured watchlist coins can be held simultaneously. Ignore old max_positions
+settings, remove position-cap status from the minimum table, and mark the legacy
+setting retired in reports. No account reset is required.
 
-Preflight each automatic buy/sell against both quantity and notional minimums at
-exchange quantity precision. Undersized candidates cannot execute; the engine can
-choose another ready candidate. Never force a minimum-sized trade beyond available
-cash or user limits. Shared manual/automatic fill validation provides exact requested
-versus required values. Record structured requirements in reports, fills and logs.
+Cash/reserve, per-order size, per-coin allocation, exchange minimums, liquidity,
+signal and risk conditions remain. This does not add unconfigured coins or permit
+unlimited spending. Existing balances/history and independent exit rules remain.
 
-Historical evidence remains diagnostic only. Other signal/risk/execution gates and
-independent exits remain. Close cryptoW, install the .deb, reopen and Start.
+Close cryptoW, install the .deb, reopen and Start paper trader.

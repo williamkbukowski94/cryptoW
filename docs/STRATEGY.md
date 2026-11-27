@@ -1,3 +1,12 @@
+# Position policy in 0.10.5
+
+Remove the holding-count cap from shared fill validation, so automatic and manual
+orders can hold every configured symbol. Ignore legacy max_positions, report the
+active count limit as null and retire the old field. Existing data is preserved.
+Keep available funds/reserve, order size, per-coin allocation, quantity precision,
+exchange minimums, spread/liquidity and risk checks. Watchlist validation remains.
+The old two-position policy in earlier notes below is superseded.
+
 # Current policy in 0.10.3
 
 Historical evidence never gates entries. Current signal scores, data quality,

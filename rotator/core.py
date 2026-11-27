@@ -10,7 +10,7 @@ DEFAULTS = {
     'exchange': 'kraken', 'mode': 'paper',
     'symbols': ['BTC/USD', 'XMR/USD', 'LTC/USD', 'ETH/USD', 'SOL/USD'],
     'initial_usd': '20', 'max_order_usd': '8', 'cash_reserve_usd': '4',
-    'max_positions': 2, 'max_allocation': '0.50',
+    'max_positions': 0, 'max_allocation': '0.50',
     'fee_rate': '0.008', 'slippage_rate': '0.001', 'max_spread': '0.005',
     'entry_return': '0.01', 'take_profit_return': '0.03',
     'min_recent_return': '0', 'slowdown_margin': '0',
@@ -71,7 +71,7 @@ def validate(c):
         c[key] = str(value)
     if D(c['cash_reserve_usd']) >= D(c['initial_usd']):
         raise ValueError('Reserve must be below initial balance')
-    for key in ('max_positions', 'cooldown_seconds', 'poll_seconds'):
+    for key in ('cooldown_seconds', 'poll_seconds'):
         if type(c[key]) is not int or c[key] <= 0:
             raise ValueError(f'{key} must be a positive integer')
     horizon=c.get('profit_horizon_seconds',3600)
@@ -203,8 +203,6 @@ def fill(state, s, side, desired_quantity, c):
         after = D(old['quantity']) + q
         if after * s.ask > equity(state, c['_snapshots']) * D(c['max_allocation']):
             raise ValueError('Coin allocation limit would be breached')
-        if s.market.symbol not in positions and len(positions) >= c['max_positions']:
-            raise ValueError('Position count limit')
         positions[s.market.symbol] = dict(quantity=str(after), cost=str(D(old['cost']) + cost + fee),opened_at=old.get('opened_at',c.get('_now')),position_id=old.get('position_id',f'{s.market.symbol}:{c.get("_now")}'))
         state['cash'] = str(D(state['cash']) - cost - fee)
     else:

@@ -3,7 +3,7 @@
 Native Ubuntu desktop paper-trading research app with a replaceable exchange adapter
 and public Kraken market data. **No private API access or real orders.**
 
-Download [cryptow_0.10.4_all.deb](https://github.com/williamkbukowski94/cryptoW/releases/latest),
+Download [cryptow_0.10.5_all.deb](https://github.com/williamkbukowski94/cryptoW/releases/latest),
 close the old app, install in App Center, reopen and Start paper trader. Existing
 balances, fee-inclusive costs, settings and history survive. Existing holdings may
 exit immediately if their original purchase age exceeds the holding deadline or
@@ -12,7 +12,7 @@ missing timestamps remain unknown. An upgrade does not reset past losses.
 
 ## No historical-evidence requirement
 
-Version 0.10.4 trades from current signal scores and account/execution checks.
+Version 0.10.5 trades from current signal scores and account/execution checks.
 History is informational only. Insufficient samples, rejected historical results,
 and diagnostic errors do not block entries. The former exploration checkbox is
 removed; its saved value is ignored. Trades are labeled current_signals_unvalidated.
@@ -88,7 +88,7 @@ The downloadable package is available; a searchable Snap Store listing is pendin
 publisher setup. Run tests with `python3 -m unittest discover -s tests -v` and build
 with `python3 scripts/build_deb.py`.
 
-## Candle alignment and chart intervals (0.10.4)
+## Candle alignment and chart intervals (0.10.5)
 
 Sequential market requests can cross a minute boundary. The evaluator now uses the
 latest completed candle shared by all watched markets, trimming newer bars for
@@ -100,7 +100,7 @@ Each derivative chart independently offers 5, 15, 30 or 60 minute candles. Under
 samples remain five-minute differences; chart selection does not alter trading
 signals or evidence. The selected interval is displayed on its axis.
 
-## Live market minimums (0.10.4)
+## Live market minimums (0.10.5)
 
 The manual-trade panel now shows each coin's minimum buy/sell quantity, modeled
 minimum USD values, minimum buy cash including fees, and whether current cash,
@@ -115,3 +115,13 @@ can be chosen. Requests are never increased beyond available funds or your limit
 Failures show requested quantity/value and required minimums. Reports/logs preserve
 structured order_requirements; fills include market_requirements. Fees, spread,
 liquidity, account and signal checks still apply. If nothing qualifies, no trade.
+
+## No position-count cap (0.10.5)
+
+The strategy and manual paper orders can hold any number of configured watchlist
+coins; all five default coins can be held simultaneously. Old max_positions values
+are ignored and reported as retired. No reset or config-file editing is required.
+Cash/reserve, per-order size, per-coin allocation, exchange minimums, liquidity and
+risk conditions still apply. This changes number of holdings, not the supported
+watchlist or unlimited dollar exposure. The live minimum table no longer shows a
+position-cap blocker.
