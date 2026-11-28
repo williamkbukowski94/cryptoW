@@ -186,6 +186,14 @@ class Controls:
         self.export_range=tk.StringVar(value='All')
         ttk.Combobox(manual_parent,textvariable=self.export_range,values=['All','Day','Week','Month','Custom UTC'],state='readonly',width=16).pack(anchor='w',padx=12,pady=4)
         owner.button(manual_parent,'Export analysis + complete AI log',self.export_report).pack(anchor='w',padx=12,pady=8)
+        from .ai_tuning import DEFAULT_STRATEGY
+        owner.label(manual_parent,'AI TUNING — describe your paper-test strategy',fg=MUTED,size=8,bold=True).pack(anchor='w',padx=12,pady=(8,3))
+        self.ai_strategy=tk.Text(manual_parent,height=4,wrap='word',bg='#0f1825',fg=TEXT,insertbackground=TEXT,font=('DejaVu Sans',9))
+        from .performance import meta
+        self.ai_strategy.insert('1.0',meta(owner.db,'ai_strategy',DEFAULT_STRATEGY))
+        self.ai_strategy.pack(fill='x',padx=12)
+        owner.button(manual_parent,'Export AI slider-tuning prompt',lambda:self.export_report(ai=True)).pack(anchor='w',padx=12,pady=8)
+        owner.label(manual_parent,'Fetches fresh public market data. Attach the prompt + logs to your AI.\nReview suggestions and apply sliders manually; no API calls or automatic tuning.',fg=MUTED,size=8,justify='left',wraplength=600).pack(anchor='w',padx=12,pady=(0,8))
         owner.label(manual_parent,'Includes all fills, recorded decision metrics and current account outcome. No credentials.',fg=MUTED,size=8,wraplength=600).pack(anchor='w',padx=12,pady=(0,12))
 
     def build_manual(self,parent):
@@ -399,9 +407,9 @@ class Controls:
             item=self.last_checks[int(selected[0])]
             self.check_detail.config(text=METRIC_HELP.get(item['label'],'')+'\n'+f'{item["label"]}: {item["actual"]}. Required: {item["required"]}. Attainment {item["attainment"]:g}%. Readiness is not a probability.')
 
-    def export_report(self):
+    def export_report(self,ai=False):
         if self.export_busy:return
-        if not self.snapshots:
+        if not self.snapshots and not ai:
             self.manual_status.config(text='Evaluate first for prices. Recorded history is retained.',fg=RED);self.evaluate_now();return
         try:
             now=time.time();period=self.export_range.get();start=end=None
@@ -415,10 +423,14 @@ class Controls:
                 if text is None:return
                 end=parse_bound(text,True)
                 if start is not None and end is not None and start>end:raise ValueError('Start must precede end')
-            path=filedialog.asksaveasfilename(parent=self.owner.root,defaultextension='.txt',initialfile='cryptoW-analysis.txt',filetypes=[('Text document','*.txt')])
+            path=filedialog.asksaveasfilename(parent=self.owner.root,defaultextension='.txt',initialfile='cryptoW-ai-tuning.txt' if ai else 'cryptoW-analysis.txt',filetypes=[('Text document','*.txt')])
             if not path:return
             self.export_busy=True
-            snapshots=dict(self.snapshots);base=dict(self.owner.base_config);db_path=self.owner.db_path
+            snapshots=dict(self.snapshots or {});base=dict(self.owner.base_config);db_path=self.owner.db_path
+            strategy=self.ai_strategy.get('1.0','end').strip()
+            if ai:
+                from .performance import set_meta
+                with self.owner.db:set_meta(self.owner.db,'ai_strategy',strategy)
             pending=self.pending() if self.dirty else None;route=self.route.get();running=self.owner.runner_active()
             self.manual_status.config(text='Exporting in background; runner continues. Keep this window open until finished.',fg=MUTED)
             def work():
@@ -427,9 +439,26 @@ class Controls:
                 from pathlib import Path
                 db=connect(db_path)
                 try:
-                    report=build_report(db,base,snapshots,now,running=running,pending_settings=pending,selected_route=route,start=start,end=end)
-                    Path(path).write_text(report,encoding='utf-8')
-                    export_bundle(db,Path(path).with_name(Path(path).stem+'-logs-'+str(time.time_ns())),report,start=start,end=end)
+                    if ai:
+                        from .telemetry import remember_bars
+                        from .evaluation import validate_market_data
+                        config=effective_config(db,base)
+                        current=fetch_snapshots(config)
+                        stamp=time.time()
+                        validate_market_data(current,config,stamp)
+                        current=remember_bars(db,current,config)
+                    else:current=snapshots;stamp=now
+                    report=build_report(db,base,current,stamp,running=running,pending_settings=pending,selected_route=route,start=start,end=end)
+                    bundle=Path(path).with_name(Path(path).stem+'-logs-'+str(time.time_ns()))
+                    export_bundle(db,bundle,report,start=start,end=end)
+                    if ai:
+                        from .ai_tuning import build_prompt
+                        # Use the exact settings snapshot in the report for matching values.
+                        import json
+                        reported=json.loads(report.split('\n\n',1)[1])
+                        text=build_prompt(reported,reported['settings'],current,SLIDERS,HELP,strategy,bundle.name)
+                    else:text=report
+                    Path(path).write_text(text,encoding='utf-8')
                     result=dict(path=path)
                 except Exception as exc:result=dict(error='Export failed: '+str(exc))
                 finally:db.close()

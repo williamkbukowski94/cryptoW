@@ -1,6 +1,6 @@
 name: cryptow
 title: cryptoW
-version: '0.11.0'
+version: '0.11.1'
 summary: Kraken crypto market dashboard and paper portfolio trader
 description: |
   Watch BTC, XMR, LTC, ETH and SOL on rolling 24-hour charts, inspect simulated

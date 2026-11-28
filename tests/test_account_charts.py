@@ -37,5 +37,20 @@ class AccountChartTests(unittest.TestCase):
                 self.assertEqual(app.config['required_conditions'],3)
                 app.performance_range.set('All');app.refresh_performance(True)
                 self.assertTrue(app.performance_chart.rows)
+                # Complete the new export through the GUI worker, with synthetic public data.
+                output=Path(tmp)/'ai.txt'
+                with patch('rotator.control_panel.filedialog.asksaveasfilename',return_value=str(output)):
+                    app.controls.export_report(ai=True)
+                    deadline=time.monotonic()+15
+                    while app.controls.export_busy and time.monotonic()<deadline:
+                        root.update();time.sleep(.02)
+                self.assertFalse(app.controls.export_busy)
+                self.assertTrue(output.exists(),app.controls.manual_status['text'])
+                self.assertIn('AI SLIDER-TUNING REQUEST',output.read_text())
+                bundles=list(Path(tmp).glob('ai-logs-*'))
+                self.assertEqual(len(bundles),1)
+                self.assertTrue((bundles[0]/'manifest.json').is_file())
+                self.assertTrue((bundles[0]/'analysis.txt').is_file())
+                self.assertEqual(app.config['required_conditions'],3)
                 app.close()
             db.close()

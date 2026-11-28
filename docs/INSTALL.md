@@ -1,14 +1,14 @@
-# Install and update cryptoW 0.11.0
+# Install and update cryptoW 0.11.1
 
 1. Stop the current paper trader and close cryptoW.
-2. Download `cryptow_0.11.0_all.deb` from [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
+2. Download `cryptow_0.11.1_all.deb` from [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
 3. Open it in Ubuntu's package installer/App Center, install and authenticate.
 4. Reopen cryptoW from Applications. Review settings, then Start paper trader.
 
 If the .deb opens in Archive Manager, use Open With to select a package installer.
 This local-file installer does not create a searchable online store listing; see
 [STORE.md](STORE.md). An optional terminal route is
-`sudo apt install ./cryptow_0.11.0_all.deb`. Launch with `cryptoW` as your normal user.
+`sudo apt install ./cryptow_0.11.1_all.deb`. Launch with `cryptoW` as your normal user.
 Python/Tk dependencies come from Ubuntu package sources. Ubuntu CI currently tests
 on 24.04; the package targets Ubuntu 26.04 and uses architecture-independent Python.
 

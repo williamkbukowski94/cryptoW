@@ -1,11 +1,11 @@
-# cryptoW 0.11.0
+# cryptoW 0.11.1
 
 Native Ubuntu paper-trading research app with public Kraken data and a replaceable
 exchange adapter. **This version simulates trades; it does not access your Kraken
 account or place real orders.** Software checks do not establish a profitable strategy.
 
 Download [the Ubuntu installer](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-Stop the old runner, close the app, install `cryptow_0.11.0_all.deb` through your
+Stop the old runner, close the app, install `cryptow_0.11.1_all.deb` through your
 package installer, then reopen cryptoW. Existing accounts and recorded losses remain.
 A searchable Snap Store listing still requires publisher setup.
 
@@ -80,3 +80,23 @@ See [technical policy](docs/STRATEGY.md), [installation and recovery](docs/INSTA
 and [release notes](docs/RELEASE_NOTES.md). Test with
 `python3 -m unittest discover -s tests -v` (Tk requires a display; CI uses Xvfb).
 Build with `python3 scripts/build_deb.py`.
+
+## AI slider-tuning prompt (0.11.1)
+
+Under the manual-trade/report area, edit the short strategy description and choose
+**Export AI slider-tuning prompt**. This fetches fresh public quotes and candles in
+the background, validates freshness, then saves a `.txt` prompt and a sibling complete
+log bundle. The strategy text is remembered per experiment. The selected export
+range controls history; current market/account diagnostics remain timestamped as-of
+export. If fresh data cannot be fetched, the export reports an error instead of
+silently reusing stale prices.
+
+Attach the text and relevant decompressed logs/manifest to your chosen AI model.
+The prompt asks for a table of every exact slider value with UI units, bounds,
+steps and reasons, plus matching JSON and a forward paper-test plan. Fees and
+slippage are cost assumptions, not parameters to lower to manufacture profitability.
+It requests no-change when evidence is weak and discloses unread/missing attachments.
+There is no model connection, API key, subscription dependency, automatic import or
+automatic setting change. Review suggestions and apply sliders yourself. Results
+are candidate experiments; the app cannot identify guaranteed or objectively best
+settings from a report and a current market snapshot.
