@@ -24,6 +24,7 @@ def build(output):
         shutil.copy2(ROOT/'packaging/linux/desktop-entry.py',app/'desktop-entry.py')
         files={
             'packaging/linux/cryptoW':'usr/bin/cryptoW',
+            'packaging/linux/io.github.williamkbukowski94.cryptoW.reset-paper.policy':'usr/share/polkit-1/actions/io.github.williamkbukowski94.cryptoW.reset-paper.policy',
             'packaging/linux/io.github.williamkbukowski94.cryptoW.desktop':'usr/share/applications/io.github.williamkbukowski94.cryptoW.desktop',
             'packaging/linux/cryptow.svg':'usr/share/icons/hicolor/scalable/apps/cryptow.svg',
             'packaging/linux/io.github.williamkbukowski94.cryptoW.metainfo.xml':'usr/share/metainfo/io.github.williamkbukowski94.cryptoW.metainfo.xml',
@@ -47,7 +48,7 @@ Section: utils
 Priority: optional
 Architecture: all
 Maintainer: williamkbukowski94 <283448923+williamkbukowski94@users.noreply.github.com>
-Depends: python3 (>= 3.11), python3-tk, ca-certificates, fonts-dejavu-core, tzdata
+Depends: python3 (>= 3.11), python3-tk, ca-certificates, fonts-dejavu-core, tzdata, polkitd
 Installed-Size: {size}
 Homepage: https://github.com/williamkbukowski94/cryptoW
 Description: Kraken crypto portfolio rotation paper trader

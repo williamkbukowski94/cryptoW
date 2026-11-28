@@ -1,11 +1,11 @@
-# cryptoW 0.11.1
+# cryptoW 0.11.2
 
 Native Ubuntu paper-trading research app with public Kraken data and a replaceable
 exchange adapter. **This version simulates trades; it does not access your Kraken
 account or place real orders.** Software checks do not establish a profitable strategy.
 
 Download [the Ubuntu installer](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-Stop the old runner, close the app, install `cryptow_0.11.1_all.deb` through your
+Stop the old runner, close the app, install `cryptow_0.11.2_all.deb` through your
 package installer, then reopen cryptoW. Existing accounts and recorded losses remain.
 A searchable Snap Store listing still requires publisher setup.
 
@@ -100,3 +100,25 @@ There is no model connection, API key, subscription dependency, automatic import
 automatic setting change. Review suggestions and apply sliders yourself. Results
 are candidate experiments; the app cannot identify guaranteed or objectively best
 settings from a report and a current market snapshot.
+
+## Authenticated paper reset (0.11.2)
+
+Use **Reset paper account…** in the account panel, choose a starting USD balance and
+reserve, then accept **Are you sure?** Ubuntu's system authentication dialog asks
+you to authenticate as your desktop user through polkit (`auth_self`, without
+cached authorization in the shipped policy). cryptoW never reads, stores or logs
+your password. Authentication cancellation/denial/unavailability prevents reset;
+the existing runner is not stopped until authentication succeeds.
+
+The app then stops the runner, waits for its lock, verifies a database backup and
+creates a fresh active account. Holdings, trades, fees, P/L, account risk/high-water,
+re-entry and evaluation memory all start clean. Applied settings and market candles
+carry over. The fresh trader starts stopped. The old account and its archives remain
+recoverable through Experiments; this is a reset of the active experiment, not a
+secure deletion of disk files. Prior exported reports are untouched.
+
+System authentication requires the installed Debian package, polkit and a desktop
+authentication agent. Source-only and strict Snap launches cannot use this reset
+without the installed OS integration; there is no password-free fallback. Local
+administrator polkit/PAM rules control the authentication methods and may override
+system policy. No privileged file operations or real funds are involved.

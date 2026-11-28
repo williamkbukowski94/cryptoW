@@ -52,5 +52,37 @@ class AccountChartTests(unittest.TestCase):
                 self.assertTrue((bundles[0]/'manifest.json').is_file())
                 self.assertTrue((bundles[0]/'analysis.txt').is_file())
                 self.assertEqual(app.config['required_conditions'],3)
+                # Cancel confirmation: no system authentication or Stop occurs.
+                with patch('rotator.reset_ui.messagebox.askyesno',return_value=False),patch('rotator.reset_account.authorize_reset') as auth,patch.object(app,'stop_runner') as stop:
+                    app.reset_account();root.update()
+                    button=next(w for w in app.reset_window.winfo_children() if isinstance(w,tk.Button))
+                    button.invoke();auth.assert_not_called();stop.assert_not_called()
+                    app.reset_window.destroy()
+                # Authentication cancellation leaves the old runner/account alone.
+                with patch('rotator.reset_ui.messagebox.askyesno',return_value=True),patch('rotator.reset_ui.messagebox.showerror'),patch('rotator.reset_account.authorize_reset',side_effect=RuntimeError('Cancelled')),patch.object(app,'stop_runner') as stop:
+                    app.reset_account();root.update()
+                    button=next(w for w in app.reset_window.winfo_children() if isinstance(w,tk.Button))
+                    button.invoke();deadline=time.monotonic()+5
+                    while app.reset_busy and time.monotonic()<deadline:root.update();time.sleep(.02)
+                    self.assertFalse(app.reset_busy);stop.assert_not_called()
+                # Success path reaches clean-account preparation only after auth and Stop.
+                with patch('rotator.reset_ui.messagebox.askyesno',return_value=True),patch('rotator.reset_account.authorize_reset'),patch('rotator.experiment_ui.finish_switch') as switch:
+                    app.reset_account();root.update()
+                    from tkinter import ttk
+                    entries=[w for row in app.reset_window.winfo_children() for w in row.winfo_children() if isinstance(w,ttk.Entry)]
+                    entries[0].delete(0,'end');entries[0].insert(0,'30')
+                    button=next(w for w in app.reset_window.winfo_children() if isinstance(w,tk.Button))
+                    button.invoke();deadline=time.monotonic()+10
+                    while app.reset_busy and time.monotonic()<deadline:root.update();time.sleep(.02)
+                    self.assertFalse(app.reset_busy);switch.assert_called_once()
+                    value=switch.call_args.args[1]
+                    self.assertTrue(Path(value['backup']).is_file())
+                    fresh=connect(Path(value['target']['db']))
+                    fresh_state=load(fresh,{**app.config,'initial_usd':'30'})
+                    self.assertEqual(fresh_state['cash'],'30');self.assertEqual(fresh_state['positions'],{});fresh.close()
+                    import json
+                    legacy=json.loads((path.parent/'legacy-config.json').read_text())
+                    self.assertEqual(legacy['initial_usd'],'20')
+                    app.reset_window.destroy()
                 app.close()
             db.close()

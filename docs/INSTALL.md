@@ -1,14 +1,14 @@
-# Install and update cryptoW 0.11.1
+# Install and update cryptoW 0.11.2
 
 1. Stop the current paper trader and close cryptoW.
-2. Download `cryptow_0.11.1_all.deb` from [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
+2. Download `cryptow_0.11.2_all.deb` from [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
 3. Open it in Ubuntu's package installer/App Center, install and authenticate.
 4. Reopen cryptoW from Applications. Review settings, then Start paper trader.
 
 If the .deb opens in Archive Manager, use Open With to select a package installer.
 This local-file installer does not create a searchable online store listing; see
 [STORE.md](STORE.md). An optional terminal route is
-`sudo apt install ./cryptow_0.11.1_all.deb`. Launch with `cryptoW` as your normal user.
+`sudo apt install ./cryptow_0.11.2_all.deb`. Launch with `cryptoW` as your normal user.
 Python/Tk dependencies come from Ubuntu package sources. Ubuntu CI currently tests
 on 24.04; the package targets Ubuntu 26.04 and uses architecture-independent Python.
 
@@ -75,3 +75,19 @@ No trades can legitimately mean insufficient order size, reserve/allocation limi
 failed signals, a post-sale reset not yet observed, stale data or a risk halt.
 Historical diagnostic sample count does not block trading. Review the candidate's
 individual checks rather than interpreting a green percentage as profit probability.
+
+## Reset with system authentication
+
+The account panel's Reset paper account button asks for starting USD/reserve, an
+Are you sure confirmation, and Ubuntu system authentication. It then stops the old
+runner, verifies a backup and opens a clean paper experiment stopped. Market candles
+and applied slider settings are retained; account holdings, trades, fees, P/L and
+risk/re-entry memory start fresh. The previous account stays recoverable through
+Experiments, along with its archives; exported files are not erased.
+
+The .deb installs a polkit action and depends on polkitd. An active desktop session
+with a system authentication agent is required. cryptoW does not collect the password.
+Cancel/deny or a missing authentication agent prevents the reset. No terminal, sudo
+or password-free fallback is used. Custom system administrator polkit/PAM rules may
+change how authentication is presented. Source-only/strict Snap launches lack this
+OS integration and must use the installed .deb for the authenticated reset.

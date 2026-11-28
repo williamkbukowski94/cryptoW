@@ -1,16 +1,18 @@
-# cryptoW 0.11.1
+# cryptoW 0.11.2
 
-Add **Export AI slider-tuning prompt** below the manual-trade/report controls.
-Edit the remembered strategy explanation, then export a ready-to-paste prompt with
-fresh public Kraken quotes/candles, the analysis report and a complete sibling log
-bundle. Selected history ranges are supported; current diagnostics stay timestamped.
+Add **Reset paper account…** in the account panel. Choose new starting USD/reserve,
+confirm Are you sure, then authenticate through Ubuntu's system dialog. cryptoW
+never collects or stores the password. The shipped polkit action requires fresh
+session-owner authentication without a cached grant. Cancellation/denial prevents
+reset before stopping the runner.
 
-The prompt supplies every slider's exact label/key, current value, units, supported
-range/step and explanation. It asks for proposed positions, reasons, matching JSON,
-evidence limits and a subsequent paper-test plan—or no changes when unsupported.
-It keeps costs honest and does not claim guaranteed profits or a proven best setup.
+After authentication, stop/wait for the runner, verify a database backup and open
+a fresh paper account stopped. Holdings, trades, fees, P/L, risk/high-water and
+re-entry memory start clean; applied settings and market candles are retained.
+The previous account/archives remain recoverable through Experiments; this is not
+secure deletion. Existing exported documents remain untouched.
 
-No AI API connection or automatic slider changes are added. Attach the exported
-text and readable logs to your AI, review the response and apply chosen values
-manually. This remains paper trading only. Stop the old runner, close cryptoW,
-install the .deb and reopen; existing accounts and settings are preserved.
+Requires the installed .deb, polkit and an active desktop authentication agent.
+Source-only and strict Snap launches fail closed without this OS integration.
+No elevated account-file operations or real-money trades are added. Stop the old
+runner, close cryptoW, install the .deb and reopen.

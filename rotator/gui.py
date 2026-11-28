@@ -153,6 +153,7 @@ class Dashboard:
         self.ticks = {s: deque(maxlen=90000) for s in config['symbols']}
         self.quotes = {}
         self.child = None
+        self.reset_busy=False
         self.last_error = ''
         self.last_feed = None
         self.refresh_token=None
@@ -288,6 +289,7 @@ class Dashboard:
         tk.Checkbutton(account,text='Keep running / restart runner if it exits',variable=self.background,command=self.background_changed,bg=PANEL,fg=TEXT,selectcolor=PANEL,activebackground=PANEL,activeforeground=TEXT).pack(anchor='w',padx=12)
         tk.Checkbutton(account,text='Open cryptoW on desktop login',variable=self.autostart,command=self.login_changed,bg=PANEL,fg=TEXT,selectcolor=PANEL,activebackground=PANEL,activeforeground=TEXT).pack(anchor='w',padx=12)
         self.label(account,'Background supervisor restarts failed workers while awake. Login option reopens the active experiment.',fg=MUTED,size=7,wraplength=340,justify='left').pack(anchor='w',padx=18,pady=(0,8))
+        self.button(account,'Reset paper account…',self.reset_account).pack(anchor='w',padx=18,pady=(0,10))
         middle = tk.Frame(self.content,bg=BG)
         middle.pack(fill='x',padx=24,pady=(14,0))
         middle.columnconfigure(0,weight=3)
@@ -498,6 +500,17 @@ class Dashboard:
                 if kind == 'history':
                     symbol,points = value
                     self.history[symbol] = points
+                elif kind=='reset_authorized':
+                    from .reset_ui import authorized
+                    authorized(self,value)
+                elif kind=='reset_error':
+                    from .reset_ui import failed
+                    failed(self,value)
+                elif kind=='reset_ready':
+                    self.reset_busy=False
+                    from .experiment_ui import finish_switch
+                    finish_switch(self,value)
+                    return
                 elif kind=='experiment_ready':
                     from .experiment_ui import finish_switch
                     finish_switch(self,value)
@@ -585,11 +598,17 @@ class Dashboard:
             self.db.execute('UPDATE flags SET stop_requested=1 WHERE id=1')
         if self.child and self.child.poll() is None:self.child.terminate()
 
+    def reset_account(self):
+        from .reset_ui import open_reset
+        open_reset(self)
+
     def open_experiments(self):
         from .experiment_ui import open_manager
         open_manager(self)
 
     def close(self):
+        if self.reset_busy:
+            messagebox.showinfo('Reset in progress','Complete or cancel the system authentication and wait for reset to finish.',parent=self.root);return
         if self.controls.manual_busy:
             messagebox.showinfo('Order in progress','Wait for the manual order or preview to finish before closing.',parent=self.root);return
         if getattr(self.controls,'export_busy',False):
