@@ -7,6 +7,8 @@ import statistics
 from .exchange import D, Snapshot
 
 DEFAULTS = {
+    'required_conditions': 2, 'min_efficiency': '0.35', 'reentry_seconds':300,
+    'entry_sizing_fraction':'0', 'time_exit_enabled':True,
     'exchange': 'kraken', 'mode': 'paper',
     'symbols': ['BTC/USD', 'XMR/USD', 'LTC/USD', 'ETH/USD', 'SOL/USD'],
     'initial_usd': '20', 'max_order_usd': '8', 'cash_reserve_usd': '4',
@@ -36,6 +38,9 @@ def upgrade_settings(settings):
         if result.get('cooldown_seconds', 14400) == 14400:
             result['cooldown_seconds'] = 10
         result['settings_version'] = 3
+    if 'entry_score_min' in result and 'required_conditions' not in result:
+        from decimal import ROUND_CEILING
+        result['required_conditions']=int((D(str(result['entry_score_min']))*3).to_integral_value(rounding=ROUND_CEILING))
     return result
 
 
@@ -44,6 +49,16 @@ def validate(c):
         raise ValueError('exploratory_paper must be boolean')
     if type(c.get('resize_minimum_orders',True)) is not bool:
         raise ValueError('resize_minimum_orders must be boolean')
+    if type(c['required_conditions']) is not int or not 1<=c['required_conditions']<=3:
+        raise ValueError('required_conditions must be 1, 2 or 3')
+    if type(c['time_exit_enabled']) is not bool:
+        raise ValueError('time_exit_enabled must be boolean')
+    if type(c['reentry_seconds']) is not int or not 10<=c['reentry_seconds']<=86400:
+        raise ValueError('reentry_seconds must be between 10 and 86400')
+    for key in ('min_efficiency','entry_sizing_fraction'):
+        value=D(str(c[key]))
+        if not value.is_finite() or not 0<=value<=1:raise ValueError(f'{key} must be between 0 and 1')
+        c[key]=str(value)
     if c['mode'] != 'paper':
         raise ValueError('This release supports paper mode only; no real orders are implemented')
     if c['exchange'] != 'kraken':
@@ -86,7 +101,7 @@ def validate(c):
 
 
 def initial_state(c):
-    return dict(cash=c['initial_usd'], positions={}, last_trade=0, last_candle=0,
+    return dict(policy_version=1,cash=c['initial_usd'], positions={}, last_trade=0, last_candle=0,
                 fees='0', realized_pnl='0', high_water=c['initial_usd'],
                 day='', day_open=c['initial_usd'], daily_halted=False,
                 halted=False, equity=c['initial_usd'], valued_at=None)
@@ -210,6 +225,9 @@ def fill(state, s, side, desired_quantity, c):
         held = D(old['quantity'])
         if q > held:
             raise ValueError('Cannot sell more than bot holds')
+        remaining=held-q
+        if remaining>0 and not minimum_order(s,'sell',c,remaining)['passed']:
+            raise ValueError(f'Partial sale would leave unsellable dust ({remaining} {s.market.symbol}); preview a full sale instead')
         basis = D(old['cost']) * q / held
         state['cash'] = str(D(state['cash']) + cost - fee)
         realized = cost - fee - basis
@@ -218,6 +236,8 @@ def fill(state, s, side, desired_quantity, c):
             del positions[s.market.symbol]
         else:
             positions[s.market.symbol] = {**old,'quantity':str(held-q),'cost':str(D(old['cost'])-basis)}
+    if side=='sell' and c.get('_now') is not None:
+        state.setdefault('reentry',{})[s.market.symbol]=dict(time=c['_now'],bar=s.candles[-1][0])
     state['fees'] = str(D(state['fees']) + fee)
     return dict(kind='paper_fill', symbol=s.market.symbol, side=side,
                 quantity=str(q), price=str(price), fee=str(fee), notional=str(cost),

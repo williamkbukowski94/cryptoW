@@ -8,7 +8,7 @@ def history_evidence(snapshot, config, trend_seconds=720):
     bar=snapshot.bar_seconds
     horizon=config['profit_horizon_seconds']
     rows=snapshot.candles
-    result=dict(model_version='episodes-v1',status='insufficient_evidence',samples=0,
+    result=dict(model_version='episodes-v2',status='insufficient_evidence',samples=0,
         limitations=['Historical bid/ask and depth unavailable: current spread is a proxy.',
         'Close-only replay misses intrabar target/stop touches; fills occur at subsequent closes.',
         'Chronological holdout is diagnostic, not independent proof after repeated slider tuning.',
@@ -18,6 +18,8 @@ def history_evidence(snapshot, config, trend_seconds=720):
     if horizon<bar:
         result['reason']='Horizon below historical sampling interval; cannot validate sub-bar outcomes'
         return result
+    from .policy import required_count
+    result['limitations'].append('Independent episode diagnostics omit the live re-entry reset and portfolio competition; disabled time exits use a horizon mark-out, not a promised sale.')
     n=max(12,trend_seconds//bar);half=n//2
     h=max(1,math.ceil(horizon/bar))
     cost=(1+D(config['fee_rate']))*(1+D(config['slippage_rate']))*(1+snapshot.spread)
@@ -28,9 +30,11 @@ def history_evidence(snapshot, config, trend_seconds=720):
     # Non-overlap includes the measured signal window and full potential holding period.
     while i+1+h<len(rows):
         trend=p[i]/p[i-n]-1; recent=p[i]/p[i-half]-1
-        score=(int(trend>=D(config['entry_return']))+int(recent>=D(config['min_recent_return']))+int(recent>0))/3
+        travel=sum((abs(b-a) for a,b in zip(p[i-n:i+1],p[i-n+1:i+1])),D(0))
+        efficiency=abs(p[i]-p[i-n])/travel if travel else D(0)
+        count=int(trend>=D(config['entry_return']))+int(recent>=D(config['min_recent_return']))+int(efficiency>=D(config['min_efficiency']))
         continuous=all(rows[j+1][0]-rows[j][0]==bar for j in range(i-n,i+1+h))
-        if continuous and score>=float(config['entry_score_min']):
+        if continuous and count>=required_count(config):
             entry=p[i+1];basis=entry*cost
             exit_index=i+1+h;reason='time'
             for j in range(i+2,i+2+h):

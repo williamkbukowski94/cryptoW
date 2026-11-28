@@ -33,5 +33,10 @@
   "stop_loss_fraction": "0.02",
   "entry_score_min": "0.66",
   "evidence_min_samples": 20,
-  "exploratory_paper": false
+  "exploratory_paper": false,
+  "required_conditions": 2,
+  "min_efficiency": "0.35",
+  "reentry_seconds": 300,
+  "entry_sizing_fraction": "0",
+  "time_exit_enabled": true
 }

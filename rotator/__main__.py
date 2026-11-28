@@ -32,7 +32,7 @@ def demo_snapshots(now):
 
 def main():
     parser = argparse.ArgumentParser(description='Kraken portfolio rotation — paper trading only')
-    parser.add_argument('command', choices=['scan', 'run', 'status', 'journal', 'pause', 'resume', 'demo', 'gui'])
+    parser.add_argument('command', choices=['scan', 'run', 'status', 'journal', 'pause', 'resume', 'demo', 'gui','supervise'])
     parser.add_argument('--config', type=Path, help='JSON settings file (otherwise built-in defaults)')
     parser.add_argument('--db', type=Path, default=Path('data/paper.sqlite3'))
     args = parser.parse_args()
@@ -56,6 +56,10 @@ def main():
     args.db = args.db.resolve()
     db = connect(args.db)
     try:
+        if args.command=='supervise':
+            from .supervisor import supervise
+            supervise(args.db,args.config)
+            return
         if args.command == 'gui':
             load(db, config)
             from .gui import launch
@@ -83,6 +87,8 @@ def main():
                 raise RuntimeError('Another runner already owns this database') from None
             base_config = dict(config)
             state = load(db, config)
+            from .maintenance import health,ensure_space,maintain
+            with db:db.execute('UPDATE flags SET stop_requested=0 WHERE id=1')
             exchange = Kraken()
             stopping = False
             def stop(_signum, _frame):
@@ -95,12 +101,19 @@ def main():
             from . import __version__
             session_id=str(uuid.uuid4())
             with db:record(db,dict(time=time.time(),source='runner',status='session_start',session_id=session_id,app_version=__version__,settings=config))
+            failures=0
             while not stopping:
+                if db.execute('SELECT stop_requested FROM flags WHERE id=1').fetchone()[0]:break
                 started = time.monotonic()
                 try:
+                    free=ensure_space(args.db)
+                    health(db,status='maintenance',pid=os.getpid(),session_id=session_id,disk_free_bytes=free,last_attempt=time.time())
+                    warnings=maintain(db,args.db)
+                    health(db,maintenance_warning='; '.join(warnings) if warnings else None)
                     if db.execute('SELECT paused FROM flags WHERE id=1').fetchone()[0]:
                         from .telemetry import record
                         with db: record(db,dict(time=time.time(),session_id=session_id,source='runner',status='paused',reason='User pause blocks all orders'))
+                        health(db,status='paused',pid=os.getpid())
                         print('Paused', flush=True)
                     else:
                         markets = exchange.markets(config['symbols'])
@@ -119,13 +132,20 @@ def main():
                             events = step(trial, snapshots, config, now,report=report)
                             events = commit(db, trial, events,audit=audit)
                             state = load(db, config)
-                        print(json.dumps(dict(events=events, equity=state['equity'], cash=state['cash'])), flush=True)
+                        health(db,status='running',pid=os.getpid(),last_success=time.time(),error=None,failures=0)
+                        failures=0
+                        short_events=[{k:v for k,v in event.items() if k not in ('decision_context','market_requirements')} for event in events]
+                        print(json.dumps(dict(events=short_events,equity=state['equity'],cash=state['cash'])),flush=True)
                 except Exception as exc:
-                    with db:
-                        from .telemetry import record
-                        record(db,dict(time=time.time(),session_id=session_id,source='runner',status='error',error=str(exc)))
-                        db.execute('INSERT INTO events(time,value) VALUES (?,?)',
-                                   (time.time(), json.dumps(dict(kind='error', reason=str(exc)))))
+                    failures+=1
+                    try:
+                        with db:
+                            from .telemetry import record
+                            record(db,dict(time=time.time(),session_id=session_id,source='runner',status='error',error=str(exc)))
+                            db.execute('INSERT INTO events(time,value) VALUES (?,?)',(time.time(),json.dumps(dict(kind='error',reason=str(exc)))))
+                        health(db,status='retrying',pid=os.getpid(),error=str(exc),failures=failures,retry_seconds=min(300,2**min(failures,8)))
+                    except sqlite3.Error:
+                        pass  # Disk-full failures cannot safely commit paper orders or error records.
                     print(f'Cycle stopped without trading: {exc}', file=sys.stderr, flush=True)
                     if args.command == 'scan':
                         return 1
@@ -133,11 +153,17 @@ def main():
                     break
                 # Space completed decisions, not request starts; fetch latency varies.
                 finished = time.monotonic()
-                while not stopping and time.monotonic() - finished < config['poll_seconds']:
+                while not stopping and time.monotonic() - finished < max(config['poll_seconds'],min(300,2**min(failures,8)) if failures else 0):
+                    if db.execute('SELECT stop_requested FROM flags WHERE id=1').fetchone()[0]:
+                        stopping=True
+                        break
                     time.sleep(0.5)
     finally:
         if 'session_id' in locals():
-            with db:record(db,dict(time=time.time(),source='runner',status='session_stop',session_id=session_id))
+            try:
+                with db:record(db,dict(time=time.time(),source='runner',status='session_stop',session_id=session_id))
+                health(db,status='stopped',pid=None)
+            except sqlite3.Error:pass
         db.close()
 
 if __name__ == '__main__':

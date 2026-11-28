@@ -28,14 +28,15 @@ def fetch_snapshots(base, exchange=None):
     return {symbol:exchange.snapshot(market) for symbol,market in markets.items()}
 
 
-def manual_order(path,base,symbol,side,notional,execute=False,snapshots=None,now=None):
+def manual_order(path,base,symbol,side,notional,execute=False,snapshots=None,now=None,sell_all=False):
     """Manual paper orders bypass signals/cooldown, never execution or risk limits."""
     try:
-        amount=D(str(notional))
+        amount=D(1) if sell_all else D(str(notional))
     except ArithmeticError:
         raise ValueError('Enter a finite positive USD order value') from None
     if not amount.is_finite() or amount<=0:
         raise ValueError('Enter a finite positive USD order value')
+    if sell_all and side!='sell':raise ValueError('Full sale requires sell side')
     if side not in ('buy','sell') or symbol not in base['symbols']:
         raise ValueError('Invalid coin or order side')
     snapshots=fetch_snapshots(base) if snapshots is None else snapshots
@@ -57,8 +58,9 @@ def manual_order(path,base,symbol,side,notional,execute=False,snapshots=None,now
                 raise ValueError('This paper account does not hold that coin')
             snapshot=snapshots[symbol]
             price=snapshot.ask*(1+D(config['slippage_rate'])) if side=='buy' else snapshot.bid*(1-D(config['slippage_rate']))
-            event=fill(trial,snapshot,side,amount/price,{**config,'_snapshots':snapshots,'_now':now,'_exit':side=='sell'})
-            event.update(origin='manual',reason=f'Manual paper {side}: user requested ${amount} order value; fees additional')
+            desired=D(trial['positions'][symbol]['quantity']) if sell_all else amount/price
+            event=fill(trial,snapshot,side,desired,{**config,'_snapshots':snapshots,'_now':now,'_exit':side=='sell'})
+            event.update(origin='manual',reason=f'Manual paper {side}: user requested {"full holding" if sell_all else "$"+str(amount)+" order value"}; fees additional')
             from .evaluation import evaluate, public_report
             event['decision_context']=dict(settings=config, automatic_checks_bypassed=True,
                 evaluation=public_report(evaluate(state,snapshots,config,now)),

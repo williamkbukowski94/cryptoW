@@ -27,7 +27,7 @@ class ExplorationTests(unittest.TestCase):
             self.assertIsNone(evaluate(self.state,self.s,self.config,NOW,**kwargs)['chosen'])
         self.state['halted']=True
         self.assertIsNone(evaluate(self.state,self.s,self.config,NOW)['chosen'])
-        self.state['halted']=False;self.config['entry_score_min']='.99';self.config['entry_return']='.99';self.config['min_recent_return']='.99'
+        self.state['halted']=False;self.config['required_conditions']=3;self.config['entry_return']='.99';self.config['min_recent_return']='.99'
         self.assertIsNone(evaluate(self.state,self.s,self.config,NOW)['chosen'])
 
     def test_diagnostics_failure_does_not_stop_signals(self):

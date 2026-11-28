@@ -4,7 +4,7 @@ from decimal import Decimal
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk, filedialog
+from tkinter import ttk, filedialog, simpledialog
 from .evaluation import evaluate, check
 from .exchange import Kraken
 from .core import D,minimum_order,equity
@@ -28,7 +28,14 @@ SLIDERS=(
  ('profit_horizon_seconds','Maximum holding time (seconds)',1,86400,1),
  ('target_profit_usd','Net profit exit target (USD)',.01,1,.01),
  ('stop_loss_fraction','Maximum position net loss',.1,10,.1),
- ('entry_score_min','Minimum entry signal score',.01,99,1),
+ ('required_conditions','Required conditions (of 3)',1,3,1),
+ ('min_efficiency','Minimum directional efficiency',0,100,1),
+ ('reentry_seconds','Same-coin re-entry delay (s)',10,86400,10),
+ ('entry_sizing_fraction','Account % per buy (0 = fixed cap)',0,50,1),
+ ('max_order_usd','Maximum buy value (USD)',1,1000,1),
+ ('max_allocation','Maximum allocation per coin',1,99,1),
+ ('daily_loss_usd','Daily loss entry halt (USD)',.1,100,.1),
+ ('max_drawdown_fraction','Peak drawdown entry halt',1,50,1),
  ('entry_return','Buy: minimum trend rise',.1,15,.1),
  ('min_recent_return','Buy: minimum recent rise',-5,5,.1),
  ('max_spread','Maximum bid–ask gap',.05,2,.05),
@@ -36,6 +43,14 @@ SLIDERS=(
 )
 
 HELP={
+ 'required_conditions':'Require exactly 1, 2 or 3 conditions: adaptive trend rise, recent rise, and directional efficiency (net price movement divided by total price travel). This is not a win probability.',
+ 'min_efficiency':'Absolute net price change divided by all absolute minute-to-minute changes in the adaptive window. Higher requires a smoother directional path, not necessarily an upward path; the other two conditions describe direction.',
+ 'reentry_seconds':'Minimum seconds after selling this coin before an automatic repurchase. Also requires a post-sale nonqualifying completed bar, then a later qualifying bar. Manual buys explicitly bypass automatic signals/re-entry.',
+ 'entry_sizing_fraction':'Optional percentage of current account value used as a buy budget, still capped by maximum buy USD, cash reserve and coin allocation. Zero uses the fixed USD cap. This permits controlled compounding without guaranteed growth.',
+ 'max_order_usd':'Absolute buy-notional ceiling. Full position exits can exceed this to avoid trapping appreciated holdings.',
+ 'max_allocation':'Maximum proportion of current account value in one coin after a purchase.',
+ 'daily_loss_usd':'Stop new buys after this UTC-day account loss; exits remain permitted. Resets on the next UTC day, unlike the persistent drawdown halt.',
+ 'max_drawdown_fraction':'Stop new buys at this decline from recorded peak account value. Persistent across days/restarts; exits remain permitted.',
  'cash_reserve_usd':'Cash automatic purchases must leave untouched. Minimum $0.10. Fees are included before checking the reserve.',
  'stop_loss_fraction':'Exit to USD when estimated proceeds after selling costs are below fee-inclusive purchase cost by this percentage. Execution may be delayed or blocked by market constraints; not a guaranteed loss cap.',
  'entry_score_min':'Fraction of three signals passing: trend threshold, recent threshold and strictly positive recent momentum. Historical statistics are informational and never block entries.',
@@ -56,7 +71,9 @@ METRIC_HELP={
  'Market minimums':'Both exchange minimum coin quantity and minimum USD notional must pass after rounding down to allowed precision. Buy cash must also cover the fee without breaching reserve. Smaller affordable budgets are skipped, never increased beyond your limits.',
  'Historical evidence':'Chronological non-overlapping historical episodes, including losses and modeled costs. Optional paper exploration bypasses insufficient samples only, not failed validation. At least 20 total and 10 held-out episodes; positive training mean and positive approximate validation lower mean required. Repeated tuning compromises holdout independence.',
  'Exit condition':'Independent sell to USD for profit target, net loss, holding deadline or risk halt. Exits bypass entry cooldown and entry loss halt, but still require fresh data and executable orders.',
- 'Entry signal score':HELP['entry_score_min'],
+ 'Required entry conditions':HELP['required_conditions'],
+ 'Same-coin re-entry':HELP['reentry_seconds'],
+ 'Round-trip costs':'Known modeled friction from buying and immediately selling at the quoted spread, configured fees and slippage. Required break-even price rise is a cost hurdle, not a forecast.',
  'profit_horizon_seconds':'Hypothetical time allowed to earn the target: 1 second to 24 hours. The recent-window percentage rise is scaled linearly by this duration, then fees, spread and slippage are deducted. Longer durations can allow more entries, but this is not a forecast. Strategy bars are one-minute; checks target 10 seconds. Does not force an exit or guarantee profit by a deadline. Type exact seconds in the box (3600 = 1 hour; 86400 = 24 hours).',
  'fee_rate':'Simulation fee charged on each buy and sell, in percent. Enter your verified Kraken spot/API taker fee tier; this app cannot read your account fees. Do not lower it merely to make trades pass.',
  'slippage_rate':'Extra adverse price movement assumed on each buy and sell, in percent, in addition to the observed spread and exchange fee. This is an estimate, not a measured fill.',
@@ -77,12 +94,14 @@ METRIC_HELP={
 }
 
 def slider_value(key,value):
-    return float(value) if key in ('cooldown_seconds','target_profit_usd','profit_horizon_seconds','cash_reserve_usd') else float(value)*100
+    return float(value) if key in ('cooldown_seconds','reentry_seconds','required_conditions','target_profit_usd','profit_horizon_seconds','cash_reserve_usd','max_order_usd','daily_loss_usd') else float(value)*100
 
 def slider_text(key,value):
+    if key=='required_conditions':return f'{value:g} of 3'
+    if key=='reentry_seconds':return f'{value:g} s'
     if key=='profit_horizon_seconds':
         return f'{value:g} s' if value<60 else (f'{value/60:.1f} min' if value<3600 else f'{value/3600:.2f} h')
-    return f'{value:g} s' if key=='cooldown_seconds' else (f'${value:.2f}' if key in ('target_profit_usd','cash_reserve_usd') else f'{value:.2f}%')
+    return f'{value:g} s' if key=='cooldown_seconds' else (f'${value:.2f}' if key in ('target_profit_usd','cash_reserve_usd','max_order_usd','daily_loss_usd') else f'{value:.2f}%')
 
 class Controls:
     def __init__(self,owner,parent,manual_parent):
@@ -94,6 +113,7 @@ class Controls:
         self.initializing=True
         self.evaluation_busy=False
         self.manual_busy=False
+        self.export_busy=False
         self.last_checks=[]
         self.slider_vars={}
         self.slider_labels={}
@@ -123,14 +143,18 @@ class Controls:
         self.table.bind('<<TreeviewSelect>>',self.show_check)
         self.check_detail=owner.label(parent,'Readiness = checks passed, not a probability.',fg=MUTED,size=8,anchor='w',wraplength=500,justify='left')
         self.check_detail.pack(fill='x',padx=12,pady=5)
+        self.signal_detail=owner.label(parent,'',fg=MUTED,size=8,wraplength=500,justify='left',anchor='w')
+        self.signal_detail.pack(fill='x',padx=12,pady=(0,4))
+        self.history_detail=owner.label(parent,'Historical diagnostics are informational only.',fg=MUTED,size=8,wraplength=500,justify='left',anchor='w')
+        self.history_detail.pack(fill='x',padx=12,pady=(0,4))
         owner.label(parent,'SLIDERS — hover/click a label for explanation',fg=MUTED,size=8,bold=True).pack(anchor='w',padx=12)
         for key,title,low,high,resolution in SLIDERS:
             row=tk.Frame(parent,bg=PANEL)
             row.pack(fill='x',padx=12,pady=3)
             title_label=owner.label(row,title,size=8,width=29,anchor='w')
             title_label.pack(side='left')
-            title_label.bind('<Enter>',lambda event,k=key:self.check_detail.config(text=HELP[k]))
-            title_label.bind('<Button-1>',lambda event,k=key:self.check_detail.config(text=HELP[k]))
+            title_label.bind('<Enter>',lambda event,k=key:self.show_slider_help(k))
+            title_label.bind('<Button-1>',lambda event,k=key:self.show_slider_help(k))
             variable=tk.DoubleVar(value=slider_value(key,owner.config[key]))
             self.slider_vars[key]=variable
             scale=tk.Scale(row,from_=min(low,variable.get()),to=max(high,variable.get()),resolution=resolution,
@@ -146,6 +170,8 @@ class Controls:
             badge=owner.label(row,'—',fg=MUTED,size=8,width=5)
             badge.pack(side='right',padx=(0,4))
             self.slider_status[key]=badge
+        self.time_exit=tk.BooleanVar(value=owner.config['time_exit_enabled'])
+        tk.Checkbutton(parent,text='Attempt sale at maximum holding time',variable=self.time_exit,command=lambda:self.changed('profit_horizon_seconds'),bg=PANEL,fg=TEXT,selectcolor=PANEL,activebackground=PANEL,activeforeground=TEXT).pack(anchor='w',padx=12)
         self.resize_minimum=tk.BooleanVar(value=owner.config.get('resize_minimum_orders',True))
         owner.label(parent,'History is diagnostic only · trades use current signals and account checks',fg=MUTED,size=8).pack(anchor='w',padx=12)
         bottom=tk.Frame(parent,bg=PANEL)
@@ -157,6 +183,8 @@ class Controls:
         self.initializing=False
         self.slider_vars['profit_horizon_seconds'].trace_add('write',self.horizon_changed)
         self.build_manual(manual_parent)
+        self.export_range=tk.StringVar(value='All')
+        ttk.Combobox(manual_parent,textvariable=self.export_range,values=['All','Day','Week','Month','Custom UTC'],state='readonly',width=16).pack(anchor='w',padx=12,pady=4)
         owner.button(manual_parent,'Export analysis + complete AI log',self.export_report).pack(anchor='w',padx=12,pady=8)
         owner.label(manual_parent,'Includes all fills, recorded decision metrics and current account outcome. No credentials.',fg=MUTED,size=8,wraplength=600).pack(anchor='w',padx=12,pady=(0,12))
 
@@ -180,6 +208,9 @@ class Controls:
         self.preview_button.pack(side='left')
         self.place_button=owner.button(buttons,'Place paper order',lambda:self.manual(True),True)
         self.place_button.pack(side='left',padx=8)
+        full_buttons=tk.Frame(parent,bg=PANEL);full_buttons.pack(fill='x',padx=12,pady=4)
+        owner.button(full_buttons,'Preview full sale',lambda:self.manual(False,True)).pack(side='left')
+        owner.button(full_buttons,'Sell full holding',lambda:self.manual(True,True)).pack(side='left',padx=8)
         self.manual_status=owner.label(parent,'To seed an initial paper holding, choose a coin and USD value, then Preview and Place paper order. Exchange minimums and available funds apply.',fg=MUTED,size=9,anchor='w',wraplength=650,justify='left')
         self.manual_status.pack(fill='x',padx=12,pady=(2,12))
         owner.label(parent,'LIVE ORDER MINIMUMS · modeled prices; cash includes buy fee',fg=MUTED,size=8,bold=True).pack(anchor='w',padx=12)
@@ -201,13 +232,17 @@ class Controls:
         horizon=self.slider_vars['profit_horizon_seconds'].get()
         if not horizon.is_integer() or not 1<=horizon<=86400:
             raise ValueError('Horizon must be a whole number from 1 to 86400 seconds')
-        return {**{key:self.owner.config[key] for key in __import__('rotator.storage',fromlist=['THRESHOLD_KEYS']).THRESHOLD_KEYS},**{key:(int(v.get()) if key in ('cooldown_seconds','profit_horizon_seconds') else str(Decimal(str(v.get()))/(1 if key in ('target_profit_usd','cash_reserve_usd') else 100))) for key,v in self.slider_vars.items()}}
+        return {**{key:self.owner.config[key] for key in __import__('rotator.storage',fromlist=['THRESHOLD_KEYS']).THRESHOLD_KEYS},'time_exit_enabled':self.time_exit.get(),**{key:(int(v.get()) if key in ('cooldown_seconds','reentry_seconds','required_conditions','profit_horizon_seconds') else str(Decimal(str(v.get()))/(1 if key in ('target_profit_usd','cash_reserve_usd','max_order_usd','daily_loss_usd') else 100))) for key,v in self.slider_vars.items()}}
+
+    def show_slider_help(self,key):
+        if self.table.selection():self.table.selection_remove(self.table.selection())
+        self.check_detail.config(text=HELP[key])
 
     def changed(self,key):
         if self.initializing:
             return
         self.slider_labels[key].config(text=slider_text(key,self.slider_vars[key].get()))
-        self.check_detail.config(text=HELP[key])
+        self.show_slider_help(key)
         self.dirty=any(Decimal(self.pending()[key])!=Decimal(self.owner.config[key]) for key in self.pending())
         self.settings_status.config(text='Unsaved preview — Apply to activate' if self.dirty else 'Saved settings active',fg=BLUE if self.dirty else MUTED)
 
@@ -237,23 +272,27 @@ class Controls:
             self.owner.messages.put(('evaluation_result',value))
         threading.Thread(target=work,daemon=True).start()
 
-    def manual(self,execute):
+    def manual(self,execute,full=False):
         if self.manual_busy:
             return
         self.manual_busy=True
         self.preview_button.config(state='disabled')
         self.place_button.config(state='disabled')
         self.manual_status.config(text='Checking fresh prices and account limits…',fg=MUTED)
-        symbol,side,amount=self.manual_coin.get(),self.manual_side.get(),self.manual_amount.get()
+        symbol,side,amount=self.manual_coin.get(),('sell' if full else self.manual_side.get()),self.manual_amount.get()
         def work():
             try:
-                value=manual_order(self.owner.db_path,self.owner.base_config,symbol,side,amount,execute=execute)
+                value=manual_order(self.owner.db_path,self.owner.base_config,symbol,side,amount,execute=execute,sell_all=full)
             except Exception as exc:
                 value=dict(error=str(exc))
             self.owner.messages.put(('manual_result',value))
         threading.Thread(target=work,daemon=True).start()
 
     def result(self,kind,value):
+        if kind=='export_result':
+            self.export_busy=False
+            self.manual_status.config(text=value.get('error','Report and complete log bundle saved: '+value.get('path','')),fg=RED if 'error' in value else GREEN)
+            return
         if kind=='evaluation_result':
             self.evaluation_busy=False
             self.evaluate_button.config(state='normal',text='Evaluate now')
@@ -315,7 +354,11 @@ class Controls:
             self.draw_checks(checks)
             diagnostic=candidate.get('profit_scenario')
             if diagnostic:
-                self.check_detail.config(text=f"History (informational only): {diagnostic['status']} · {diagnostic.get('samples',0)} episodes. No historical evidence requirement.")
+                self.history_detail.config(text=f"History (informational only): {diagnostic['status']} · {diagnostic.get('samples',0)} episodes. No historical evidence requirement.")
+                self.signal_detail.config(text='Signals: '+'; '.join(f"{item['label']} {D(item['actual'])*100:+.2f}% {'✓' if item['passed'] else '✕'} ≥ {D(item['threshold'])*100:.2f}%" for item in diagnostic.get('signal_checks',[])))
+            else:
+                self.history_detail.config(text='Independent USD exit; no entry-history requirement.')
+                self.signal_detail.config(text='')
             passed=sum(item['passed'] for item in checks)
             score=round(passed/len(checks)*100)
             ready=passed==len(checks)
@@ -323,6 +366,9 @@ class Controls:
             blockers='; '.join(item['label']+': '+item['actual'] for item in checks if not item['passed'])
             window=next(iter(report['signal_windows'].values()))
             window_text=f"Trend {window['trend_seconds']//60}m · momentum halves {window['momentum_seconds']//60}m · "
+            if candidate.get('ranking'):
+                rank=candidate['ranking']
+                window_text+=f"Rank: {rank['conditions_passed']}/3; recent move / cost {D(rank['recent_move_over_cost']):.2f} · "
             self.summary.config(text=window_text+f'{candidate["label"]} · {score}% checks passed ({passed}/{len(checks)})\n'+
                                 ('All green → eligible at next automatic evaluation' if ready else 'BLOCKED: '+blockers)+f' · data {age}s old',fg=GREEN if ready else MUTED)
         except Exception as exc:
@@ -354,23 +400,43 @@ class Controls:
             self.check_detail.config(text=METRIC_HELP.get(item['label'],'')+'\n'+f'{item["label"]}: {item["actual"]}. Required: {item["required"]}. Attainment {item["attainment"]:g}%. Readiness is not a probability.')
 
     def export_report(self):
+        if self.export_busy:return
         if not self.snapshots:
-            self.manual_status.config(text='Evaluate first to obtain fresh prices for the report.',fg=RED)
-            self.evaluate_now()
-            return
+            self.manual_status.config(text='Evaluate first for prices. Recorded history is retained.',fg=RED);self.evaluate_now();return
         try:
-            report=build_report(self.owner.db,self.owner.base_config,self.snapshots,time.time(),
-                running=self.owner.runner_active(),pending_settings=self.pending() if self.dirty else None,
-                selected_route=self.route.get())
+            now=time.time();period=self.export_range.get();start=end=None
+            if period in ('Day','Week','Month'):start=now-{'Day':86400,'Week':604800,'Month':2592000}[period]
+            if period=='Custom UTC':
+                from .exporting import parse_bound
+                text=simpledialog.askstring('Export start','UTC start date/time (ISO 8601); blank = beginning:',parent=self.owner.root)
+                if text is None:return
+                start=parse_bound(text)
+                text=simpledialog.askstring('Export end','UTC end date/time; date-only includes that whole day; blank = latest:',parent=self.owner.root)
+                if text is None:return
+                end=parse_bound(text,True)
+                if start is not None and end is not None and start>end:raise ValueError('Start must precede end')
             path=filedialog.asksaveasfilename(parent=self.owner.root,defaultextension='.txt',initialfile='cryptoW-analysis.txt',filetypes=[('Text document','*.txt')])
-            if path:
-                from pathlib import Path
-                Path(path).write_text(report,encoding='utf-8')
+            if not path:return
+            self.export_busy=True
+            snapshots=dict(self.snapshots);base=dict(self.owner.base_config);db_path=self.owner.db_path
+            pending=self.pending() if self.dirty else None;route=self.route.get();running=self.owner.runner_active()
+            self.manual_status.config(text='Exporting in background; runner continues. Keep this window open until finished.',fg=MUTED)
+            def work():
+                from .storage import connect
                 from .telemetry import export_bundle
-                export_bundle(self.owner.db,Path(path).with_name(Path(path).stem+'-logs-'+str(int(time.time()))),report)
-                self.manual_status.config(text='Analysis report saved: '+path,fg=GREEN)
+                from pathlib import Path
+                db=connect(db_path)
+                try:
+                    report=build_report(db,base,snapshots,now,running=running,pending_settings=pending,selected_route=route,start=start,end=end)
+                    Path(path).write_text(report,encoding='utf-8')
+                    export_bundle(db,Path(path).with_name(Path(path).stem+'-logs-'+str(time.time_ns())),report,start=start,end=end)
+                    result=dict(path=path)
+                except Exception as exc:result=dict(error='Export failed: '+str(exc))
+                finally:db.close()
+                self.owner.messages.put(('export_result',result))
+            threading.Thread(target=work,daemon=True).start()
         except Exception as exc:
-            self.manual_status.config(text='Report unavailable: '+str(exc),fg=RED)
+            self.export_busy=False;self.manual_status.config(text=str(exc),fg=RED)
 
     def render_minimums(self,state,config):
         from decimal import ROUND_UP
@@ -380,6 +446,7 @@ class Controls:
         total=equity(state,self.snapshots)
         for symbol,snap in self.snapshots.items():
             buy=minimum_order(snap,'buy',config);sell=minimum_order(snap,'sell',config)
-            budget=min(D(config['max_order_usd']),max(D(0),D(state['cash'])-D(config['cash_reserve_usd']))/(1+D(config['fee_rate'])),total*D(config['max_allocation'])/(1+D(config['fee_rate'])))
+            from .policy import buy_budget
+            budget=buy_budget(state,self.snapshots,config)
             status=('Already held' if symbol in state['positions'] else 'Order cap too low' if D(buy['minimum_notional'])>D(config['max_order_usd']) else 'Cash/allocation too low' if not minimum_order(snap,'buy',config,budget/D(buy['price']))['passed'] else 'Size eligible')
             self.minimum_table.insert('','end',values=(symbol.split('/')[0],buy['required_quantity'],sell['required_quantity'],dollars_up(buy['minimum_notional']),dollars_up(buy['minimum_cash']),dollars_up(sell['minimum_notional']),status),tags=('ok' if status=='Size eligible' else 'blocked',))

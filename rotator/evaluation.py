@@ -91,6 +91,8 @@ def history_diagnostics(snapshot,config,window):
 
 def evaluate(state,snapshots,config,now,paused=False,running=True):
     """Independent exits precede signal-based entries; history is diagnostic only. No atomic rotation."""
+    if now<state.get('last_evaluation',0):raise ValueError('Clock moved backward relative to last evaluation; waiting for wall clock recovery')
+    from .policy import required_count,entry_conditions,round_trip_cost,reentry_status,buy_budget
     snapshots,alignment=align_market_data(snapshots,config,now)
     candle=alignment['common_bar_open']
     updated=risk_state(state,snapshots,config,now)
@@ -98,7 +100,7 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
     prepared={symbol:adaptive_signal(snap,state,now) for symbol,snap in snapshots.items()}
     windows={symbol:value[1] for symbol,value in prepared.items()}
     candidates=[]
-    def finish(label,checks,trial,events,error,details=None,kind='entry',requirements=None):
+    def finish(label,checks,trial,events,error,details=None,kind='entry',requirements=None,ranking=None):
         checks.append(check('Order / balance limits',error or 'Simulation passed','Executable order with valid account constraints',error is None))
         for event in events:
             event.update(origin='automatic',decision_context=dict(evaluated_at=now,route=label,settings=config,
@@ -106,14 +108,14 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
                 equity_before=str(equity(state,snapshots)),equity_after=str(equity(trial,snapshots)) if trial else None))
         candidates.append(dict(label=label,checks=checks,ready=all(c['passed'] for c in checks),
             readiness=round(sum(c['passed'] for c in checks)/len(checks)*100),state=trial,events=events,
-            profit_scenario=details,route_type=kind,order_requirements=requirements))
+            profit_scenario=details,route_type=kind,order_requirements=requirements,ranking=ranking))
     for symbol,holding in sorted(state['positions'].items()):
         snap=snapshots[symbol];held=D(holding['quantity']);cost=D(holding['cost'])
         net=held*snap.bid*(1-D(config['slippage_rate']))*(1-D(config['fee_rate']))-cost
         opened=holding.get('opened_at');age=now-opened if opened is not None else None
         trigger=('risk_halt' if updated['halted'] or updated['daily_halted'] else
                  'stop_loss' if net<=-cost*D(config['stop_loss_fraction']) else
-                 'holding_deadline' if age is not None and age>=config['profit_horizon_seconds'] else
+                 'holding_deadline' if config['time_exit_enabled'] and age is not None and age>=config['profit_horizon_seconds'] else
                  'profit_target' if net>=D(config['target_profit_usd']) else None)
         checks=[copy.deepcopy(item) for item in common if item['label'] not in ('Loss limits','Cooldown')]
         checks.append(check('Exit condition',trigger or f'Net ${net:.4f}; age {age if age is not None else "unknown"}s',
@@ -130,17 +132,30 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
         finish(f'Sell {symbol} → USD',checks,trial,events,error,kind='exit',requirements=requirements)
     for symbol in sorted(s for s in config['symbols'] if s not in state['positions']):
         snap=snapshots[symbol];sig=prepared[symbol][0]
-        conditions=[minimum('Destination trend gain',sig.change,D(config['entry_return'])),
-                    minimum('Destination recent gain',sig.recent,D(config['min_recent_return'])),
-                    minimum('Positive recent momentum',sig.recent,D(0),strict=True)]
-        score=sum(c['passed'] for c in conditions)/len(conditions)
-        checks=copy.deepcopy(common)+[check('Entry signal score',f'{score:.3f}',f'>= {config["entry_score_min"]}',score>=float(config['entry_score_min']))]
+        conditions,efficiency=entry_conditions(snap,sig,windows[symbol],config)
+        count=sum(c['passed'] for c in conditions)
+        qualifies=count>=required_count(config)
+        allowed,reentry_reason=reentry_status(updated,symbol,candle,now,qualifies,config)
+        for previous_candidate in candidates:
+            if previous_candidate['state'] is not None:
+                merged=copy.deepcopy(updated.get('reentry',{}))
+                if previous_candidate['route_type']=='exit' and previous_candidate['events']:
+                    exited=previous_candidate['events'][0]['symbol']
+                    if exited in previous_candidate['state'].get('reentry',{}):
+                        merged[exited]=previous_candidate['state']['reentry'][exited]
+                previous_candidate['state']['reentry']=merged
+        cost=round_trip_cost(snap,config)
+        ranking=dict(conditions_passed=count,required_conditions=required_count(config),
+            recent_move_over_cost=str(sig.recent/cost) if cost else '0',efficiency=str(efficiency),spread=str(snap.spread),
+            break_even_rise=str(cost),method='Eligible entries: conditions descending, observed recent move / round-trip cost descending, directional efficiency descending, spread ascending, symbol tie-break. Not a profit forecast.')
+        checks=copy.deepcopy(common)+[check('Required entry conditions',f'{count}/3',f'>= {required_count(config)} conditions',qualifies),
+            check('Same-coin re-entry',reentry_reason,'Delay AND fresh reset-to-qualifying signal',allowed)]
         details=history_diagnostics(snap,config,windows[symbol]['trend_seconds'])
         details['signal_checks']=conditions
         trial=copy.deepcopy(updated);events=[];error=None;requirements=None
         try:
             price=snap.ask*(1+D(config['slippage_rate']))
-            budget=min(D(config['max_order_usd']),(D(trial['cash'])-D(config['cash_reserve_usd']))/(1+D(config['fee_rate'])),equity(trial,snapshots)*D(config['max_allocation'])/(1+D(config['fee_rate'])))
+            budget=buy_budget(trial,snapshots,config)
             requirements=minimum_order(snap,'buy',config,budget/price)
             checks.append(check('Market minimums',f"{requirements['requested_quantity']} coins / ${D(requirements['requested_notional']):.6f}",f">= {requirements['required_quantity']} coins / ${requirements['exchange_minimum_cost']} floor",requirements['passed']))
             if not requirements['passed']:raise ValueError(requirements['reason'])
@@ -148,13 +163,22 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
             details=history_diagnostics(snap,{**config,'max_order_usd':event['notional']},windows[symbol]['trend_seconds'])
             details['signal_checks']=conditions
             details['order_notional']=event['notional']
+            details['ranking']=ranking
+            cost_usd=D(event['notional'])+D(event['fee'])-D(event['quantity'])*snap.bid*(1-D(config['slippage_rate']))*(1-D(config['fee_rate']))
+            checks.append(check('Round-trip costs',f'${cost_usd:.4f} modeled friction; price rise {cost*100:.3f}% to break even','Informational, not a future-gain estimate',True))
             event['entry_basis']=details['entry_basis']
-            event['reason']='Paper entry: current signal and account checks passed; history is diagnostic only, profitability unvalidated'
+            event['reason']=f"Paper entry: {count}/3 conditions; recent move / cost {sig.recent/cost if cost else 0:.3f}; history is diagnostic only, profitability unvalidated"
             trial['last_trade']=now;trial['equity']=str(equity(trial,snapshots));events=[event]
         except ValueError as exc:error=str(exc);trial=None
-        finish(f'Buy {symbol}',checks,trial,events,error,details,requirements=requirements)
+        finish(f'Buy {symbol}',checks,trial,events,error,details,requirements=requirements,ranking=ranking)
     priority={'risk_halt':0,'stop_loss':1,'holding_deadline':2,'profit_target':3,None:4}
-    candidates.sort(key=lambda candidate: priority.get(candidate['events'][0].get('exit_reason'),5) if candidate['events'] and candidate['route_type']=='exit' else 5)
+    def order(candidate):
+        if candidate['route_type']=='exit':
+            trigger=candidate['events'][0].get('exit_reason') if candidate['events'] else None
+            return (priority.get(trigger,4),0,0,0,0,candidate['label'])
+        rank=candidate['ranking']
+        return (5,-rank['conditions_passed'],-D(rank['recent_move_over_cost']),-D(rank['efficiency']),D(rank['spread']),candidate['label'])
+    candidates.sort(key=order)
     chosen=next((i for i,c in enumerate(candidates) if c['ready']),None)
     best=candidates[chosen] if chosen is not None else max(candidates,key=lambda c:c['readiness'])
     return dict(generated_at=now,candle=candle,alignment=alignment,signal_windows=windows,candidates=candidates,chosen=chosen,best=best,risk_state=updated)
@@ -164,4 +188,4 @@ def public_report(report):
     """Only explanation fields cross into the UI; discard executable trial states."""
     return dict(generated_at=report['generated_at'],candle=report['candle'],alignment=report['alignment'],
                 signal_windows=report['signal_windows'],chosen=report['chosen'],best_label=report['best']['label'],
-                candidates=[{k:value[k] for k in ('label','checks','ready','readiness','profit_scenario','route_type','order_requirements')} for value in report['candidates']])
+                candidates=[{k:value[k] for k in ('label','checks','ready','readiness','profit_scenario','route_type','order_requirements','ranking')} for value in report['candidates']])

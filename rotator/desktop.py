@@ -47,7 +47,8 @@ def prepare():
             finally:
                 if os.path.exists(name):
                     os.unlink(name)
-    return config,data_dir/'paper.sqlite3'
+    from .experiments import active_paths
+    return active_paths(data_dir,config,data_dir/'paper.sqlite3')
 
 
 def main():

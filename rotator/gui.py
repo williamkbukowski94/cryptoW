@@ -1,5 +1,6 @@
 """Native Tk dashboard. Network work stays off the Tk event loop."""
 from collections import deque
+from decimal import Decimal
 import fcntl
 import json
 from pathlib import Path
@@ -16,7 +17,9 @@ from .exchange import Kraken
 from .derivatives import derivatives, candles
 from .candle_chart import DerivativeChart
 from .control_panel import Controls
-from .storage import effective_config
+from .storage import effective_config,load
+from .performance import meta,set_meta,record_valuation,series,period_results
+from .account_charts import MiniChart,PerformanceChart
 from .dashboard import money, price, quantity, timestamp, visible_series, portfolio_view
 
 BG = '#0b111b'
@@ -141,6 +144,7 @@ class CoinChart(tk.Canvas):
 class Dashboard:
     def __init__(self, root, db, db_path, config, config_path=None):
         self.root, self.db, self.db_path = root, db, db_path
+        db.execute('PRAGMA busy_timeout=250')
         self.base_config = dict(config)
         self.config, self.config_path = effective_config(db,config), config_path
         self.stop = threading.Event()
@@ -151,6 +155,16 @@ class Dashboard:
         self.child = None
         self.last_error = ''
         self.last_feed = None
+        self.refresh_token=None
+        self.last_performance_refresh=0
+        self.last_valuation_signature=None
+        self.restart_after=0
+        self.restart_attempts=0
+        self.background=tk.BooleanVar(value=meta(db,'background_runner',False))
+        self.requested_runner=meta(db,'desired_run',False)
+        import os
+        self.login_path=Path(os.environ.get('XDG_CONFIG_HOME',str(Path.home()/'.config')))/'autostart'/'cryptow.desktop'
+        self.autostart=tk.BooleanVar(value=self.login_path.exists())
         root.title('cryptoW · Kraken Paper Trading')
         root.geometry('1480x1040')
         root.minsize(1200,900)
@@ -209,15 +223,19 @@ class Dashboard:
         title = tk.Frame(header,bg=BG)
         title.pack(side='left')
         self.label(title,'CRYPTOW / KRAKEN',size=19,bold=True).pack(anchor='w')
-        self.label(title,'Portfolio rotation   •   PAPER ACCOUNT — simulated funds',fg=GREEN,size=9).pack(anchor='w',pady=(5,0))
+        from . import __version__
+        self.subtitle=self.label(title,f'Paper experiments v{__version__} · simulated funds',fg=GREEN,size=9,wraplength=430,justify='left')
+        self.subtitle.pack(anchor='w',pady=(5,0))
         self.pause_button = self.button(header,'Pause trading',self.toggle_pause)
         self.pause_button.pack(side='right',padx=(10,0))
         self.start_button = self.button(header,'Start paper trader',self.start_runner,True)
         self.start_button.pack(side='right')
+        self.button(header,'Stop runner',self.stop_runner).pack(side='right',padx=8)
+        self.button(header,'Experiments',self.open_experiments).pack(side='right',padx=8)
         top = tk.Frame(self.content,bg=BG)
         top.pack(fill='x',padx=24)
         top.columnconfigure(0,weight=3)
-        top.columnconfigure(1,weight=1,minsize=305)
+        top.columnconfigure(1,weight=1,minsize=380)
         market = self.panel(top)
         market.grid(row=0,column=0,sticky='nsew',padx=(0,16))
         self.label(market,'MARKETS / LAST 24 HOURS',size=10,bold=True).pack(anchor='w',padx=16,pady=(14,3))
@@ -225,7 +243,7 @@ class Dashboard:
         self.charts = {}
         for symbol in self.config['symbols']:
             chart = CoinChart(market,symbol)
-            chart.pack(fill='x')
+            chart.pack(fill='both',expand=True)
             self.charts[symbol] = chart
         self.market_status = self.label(market,'Connecting to Kraken…',fg=MUTED,size=8,anchor='w')
         self.market_status.pack(fill='x',padx=16,pady=10)
@@ -238,10 +256,12 @@ class Dashboard:
         self.available_label = self.label(account,'',fg=MUTED,size=9)
         self.available_label.pack(anchor='w',padx=18,pady=(0,16))
         self.holdings = {}
+        self.holding_charts={}
         for symbol in self.config['symbols']:
             row = tk.Frame(account,bg=PANEL)
             row.pack(fill='x',padx=18,pady=6)
             self.label(row,symbol.split('/')[0],bold=True).pack(side='left')
+            mini=MiniChart(row);mini.pack(side='right',padx=(8,0));self.holding_charts[symbol]=mini
             value = self.label(row,'0  ·  $0.00',size=9)
             value.pack(side='right')
             self.holdings[symbol] = value
@@ -254,6 +274,20 @@ class Dashboard:
             value = self.label(row,'—',size=10,bold=True)
             value.pack(side='right')
             self.metrics[key] = value
+        self.net_label=self.label(account,'Net since start: —',size=14,bold=True)
+        self.net_label.pack(anchor='w',padx=18,pady=(12,4))
+        performance_header=tk.Frame(account,bg=PANEL);performance_header.pack(fill='x',padx=18)
+        self.performance_range=tk.StringVar(value='Day')
+        selector=ttk.Combobox(performance_header,textvariable=self.performance_range,values=['Day','Week','Month','All'],state='readonly',width=8)
+        selector.pack(side='left');selector.bind('<<ComboboxSelected>>',lambda _:self.refresh_performance(True))
+        self.label(performance_header,'P/L since experiment start',fg=MUTED,size=8).pack(side='right')
+        self.performance_chart=PerformanceChart(account);self.performance_chart.pack(fill='x',padx=6)
+        self.range_return_label=self.label(account,'',fg=MUTED,size=8,wraplength=340,justify='left')
+        self.range_return_label.pack(anchor='w',padx=18,pady=(0,5))
+        self.label(account,'Small coin charts: last 24h price · 5m closes only',fg=MUTED,size=7).pack(anchor='w',padx=18,pady=(0,6))
+        tk.Checkbutton(account,text='Keep running / restart runner if it exits',variable=self.background,command=self.background_changed,bg=PANEL,fg=TEXT,selectcolor=PANEL,activebackground=PANEL,activeforeground=TEXT).pack(anchor='w',padx=12)
+        tk.Checkbutton(account,text='Open cryptoW on desktop login',variable=self.autostart,command=self.login_changed,bg=PANEL,fg=TEXT,selectcolor=PANEL,activebackground=PANEL,activeforeground=TEXT).pack(anchor='w',padx=12)
+        self.label(account,'Background supervisor restarts failed workers while awake. Login option reopens the active experiment.',fg=MUTED,size=7,wraplength=340,justify='left').pack(anchor='w',padx=18,pady=(0,8))
         middle = tk.Frame(self.content,bg=BG)
         middle.pack(fill='x',padx=24,pady=(14,0))
         middle.columnconfigure(0,weight=3)
@@ -339,15 +373,18 @@ class Dashboard:
             return False
 
     def start_runner(self):
-        if self.runner_active():
+        self.requested_runner=True
+        with self.db:set_meta(self.db,'desired_run',True)
+        if self.runner_active() and not self.background.get():
             return
-        command = [sys.executable,'-m','rotator','run','--db',str(self.db_path)]
+        with self.db:self.db.execute('UPDATE flags SET stop_requested=0 WHERE id=1')
+        command = [sys.executable,'-m','rotator','supervise' if self.background.get() else 'run','--db',str(self.db_path)]
         if self.config_path:
             command.extend(['--config',str(self.config_path.resolve())])
         try:
             # Module remains discoverable even if the GUI was started from another cwd.
             with open(self.db_path.parent/'runner.log','a') as log:
-                self.child = subprocess.Popen(command,cwd=Path(__file__).resolve().parent.parent,
+                self.child = subprocess.Popen(command,cwd=Path(__file__).resolve().parent.parent,start_new_session=True,
                                               stdout=log,stderr=log)
         except OSError as exc:
             messagebox.showerror('Could not start paper trader',str(exc))
@@ -365,30 +402,63 @@ class Dashboard:
 
     def refresh_account(self):
         self.config = effective_config(self.db,self.base_config)
-        row = self.db.execute('SELECT value FROM state WHERE id=1').fetchone()
-        state = json.loads(row[0]) if row else initial_state(self.config)
+        state=load(self.db,self.config)
         paused = bool(self.db.execute('SELECT paused FROM flags WHERE id=1').fetchone()[0])
         view = portfolio_view(state,self.config['symbols'],self.quotes,time.time())
         self.cash_label.config(text=money(view['cash']))
+        if view['equity'] is not None:
+            net=view['equity']-Decimal(self.config['initial_usd'])
+            self.net_label.config(text=f'${net:+.2f} · {net/Decimal(self.config["initial_usd"])*100:+.2f}% since start',fg=GREEN if net>=0 else RED)
+            signature=(tuple((s,q['observed_at']) for s,q in self.quotes.items()),state['cash'],state['fees'])
+            if signature!=self.last_valuation_signature:
+                copy_state={**state,'equity':str(view['equity'])}
+                prices={s:str(q['bid']) for s,q in self.quotes.items() if 0<=time.time()-q['observed_at']<=30}
+                with self.db:record_valuation(self.db,copy_state,time.time(),'gui',prices,{s:q['observed_at'] for s,q in self.quotes.items() if s in prices})
+                self.last_valuation_signature=signature
+        else:self.net_label.config(text='Net P/L unavailable · stale held prices',fg=MUTED)
+        self.refresh_performance()
+        for symbol,mini in self.holding_charts.items():mini.render(self.history.get(symbol,[]))
         reserve = self.config['cash_reserve_usd']
-        from decimal import Decimal
         self.available_label.config(text=f"{money(max(Decimal(0),view['cash']-Decimal(reserve)))} above {money(reserve)} reserve")
         for row in view['rows']:
-            self.holdings[row['symbol']].config(text=f"{quantity(row['quantity'])}  ·  {money(row['value'])}")
+            dust=False
+            snap=self.controls.snapshots.get(row['symbol']) if self.controls.snapshots else None
+            if snap and row['quantity']>0:
+                from .core import minimum_order
+                dust=not minimum_order(snap,'sell',self.config,row['quantity'])['passed']
+            self.holdings[row['symbol']].config(text=f"{quantity(row['quantity'])} · {money(row['value'])}"+(' DUST' if dust else ''),fg=RED if dust else TEXT)
         unrealized = sum((r['unrealized'] for r in view['rows']),Decimal(0)) if all(r['unrealized'] is not None for r in view['rows']) else None
         for key,value in [('equity',view['equity']),('realized',view['realized']),('unrealized',unrealized),('fees',view['fees'])]:
             self.metrics[key].config(text=money(value),fg=(GREEN if value>=0 else RED) if value is not None and key in ('realized','unrealized') else TEXT)
         self.pause_button.config(text='Resume trading' if paused else 'Pause trading')
         active = self.runner_active()
+        if active:self.restart_attempts=0
+        elif self.background.get() and self.requested_runner and not (self.child and self.child.poll() is None) and time.monotonic()>=self.restart_after:
+            self.restart_attempts+=1
+            self.restart_after=time.monotonic()+min(300,5*2**min(self.restart_attempts,6))
+            self.start_runner()
+            active=self.runner_active()
         self.start_button.config(text='Paper trader running' if active else 'Start paper trader',state='disabled' if active else 'normal')
         halted = state.get('halted') or state.get('daily_halted')
         status = 'LOSS LIMIT — new orders halted' if halted else ('PAUSED' if paused else ('Paper trader running' if active else 'Paper trader stopped'))
+        if active and self.db.execute('SELECT stop_requested FROM flags WHERE id=1').fetchone()[0]:status='STOP REQUESTED — waiting for runner to finish'
         recent = self.db.execute('SELECT value FROM events ORDER BY id DESC LIMIT 1').fetchone()
         if recent:
             last = json.loads(recent[0])
             reason = last.get('reason','')
             if reason:
                 status += '   ·   '+reason[:125]
+        heartbeat=self.db.execute('SELECT value FROM health WHERE id=1').fetchone()
+        if heartbeat:
+            health=json.loads(heartbeat[0]);age=max(0,time.time()-health.get('heartbeat',0))
+            status+=f" · health {health.get('status')} {age:.0f}s ago"
+            if health.get('error'):status+=' · '+health['error'][:90]
+            if health.get('maintenance_warning'):status+=' · '+health['maintenance_warning'][:100]
+            if active and age>120:status+=' · heartbeat delayed'
+        experiment=meta(self.db,'experiment',{})
+        from . import __version__
+        self.root.title(f"cryptoW {__version__} · {experiment.get('name','Paper account')} · {experiment.get('id','')[:8]}")
+        self.subtitle.config(text=f"{experiment.get('name','Paper account')} · {experiment.get('id','')[:8]} · PAPER v{__version__}")
         self.runner_status.config(text=status,fg=RED if halted or not active else MUTED)
         self.controls.refresh(state,paused,active)
         records = self.db.execute("SELECT id,time,value FROM events WHERE json_extract(value,'$.kind')='paper_fill' ORDER BY id DESC LIMIT 200").fetchall()
@@ -418,41 +488,53 @@ class Dashboard:
             self.feed_count.config(text=f'{len(records)} shown · newest first · latest 200 fills')
 
     def refresh(self):
-        now = time.time()
-        while True:
-            try:
-                kind,value = self.messages.get_nowait()
-            except queue.Empty:
-                break
-            if kind == 'history':
-                symbol,points = value
-                self.history[symbol] = points
-            elif kind in ('evaluation_result','manual_result'):
-                self.controls.result(kind,value)
-            elif kind == 'quotes':
-                self.quotes.update(value)
-                for symbol,quote in value.items():
-                    self.ticks[symbol].append((quote['observed_at'],quote['last']))
-                self.last_error = ''
-            else:
-                self.last_error = value
-        for symbol,chart in self.charts.items():
-            chart.render(self.history[symbol],self.ticks[symbol],self.quotes.get(symbol),now)
-        latest = max((v['observed_at'] for v in self.quotes.values()),default=0)
-        if self.last_error:
-            status = 'Market connection issue — retrying: '+self.last_error[:100]
-        elif latest:
-            age = max(0,int(now-latest))
-            status = f'Kraken tickers · last received {age}s ago · '+('LIVE' if age<=30 else 'STALE')
-        else:
-            status = 'Loading Kraken markets and 24-hour history…'
-        self.render_derivatives(now)
-        self.market_status.config(text=status,fg=GREEN if latest and now-latest<=30 and not self.last_error else MUTED)
         try:
-            self.refresh_account()
+            now = time.time()
+            while True:
+                try:
+                    kind,value = self.messages.get_nowait()
+                except queue.Empty:
+                    break
+                if kind == 'history':
+                    symbol,points = value
+                    self.history[symbol] = points
+                elif kind=='experiment_ready':
+                    from .experiment_ui import finish_switch
+                    finish_switch(self,value)
+                    return
+                elif kind=='experiment_error':
+                    messagebox.showerror('Experiment error',value,parent=self.root)
+                elif kind in ('evaluation_result','manual_result','export_result'):
+                    self.controls.result(kind,value)
+                elif kind == 'quotes':
+                    self.quotes.update(value)
+                    for symbol,quote in value.items():
+                        self.ticks[symbol].append((quote['observed_at'],quote['last']))
+                    self.last_error = ''
+                else:
+                    self.last_error = value
+            for symbol,chart in self.charts.items():
+                chart.render(self.history[symbol],self.ticks[symbol],self.quotes.get(symbol),now)
+            latest = max((v['observed_at'] for v in self.quotes.values()),default=0)
+            if self.last_error:
+                status = 'Market connection issue — retrying: '+self.last_error[:100]
+            elif latest:
+                age = max(0,int(now-latest))
+                status = f'Kraken tickers · last received {age}s ago · '+('LIVE' if age<=30 else 'STALE')
+            else:
+                status = 'Loading Kraken markets and 24-hour history…'
+            self.render_derivatives(now)
+            self.market_status.config(text=status,fg=GREEN if latest and now-latest<=30 and not self.last_error else MUTED)
+            try:
+                self.refresh_account()
+            except Exception as exc:
+                self.runner_status.config(text='Portfolio refresh issue: '+str(exc)[:140],fg=RED)
         except Exception as exc:
-            self.runner_status.config(text='Portfolio refresh issue: '+str(exc)[:140],fg=RED)
-        self.root.after(1000,self.refresh)
+            self.runner_status.config(text='UI update delayed; retrying: '+str(exc)[:160],fg=RED)
+        finally:
+            try:
+                if self.root.winfo_exists():self.refresh_token=self.root.after(1000,self.refresh)
+            except tk.TclError:pass
 
     def render_derivatives(self,now=None):
         now = time.time() if now is None else now
@@ -473,11 +555,52 @@ class Dashboard:
         else:
             self.derivative_status.config(text=f'{symbol} · waiting for completed 5m samples',fg=MUTED)
 
+    def refresh_performance(self,force=False):
+        if not force and time.monotonic()-self.last_performance_refresh<10:return
+        self.last_performance_refresh=time.monotonic()
+        seconds={'Day':86400,'Week':604800,'Month':2592000,'All':None}[self.performance_range.get()]
+        self.performance_chart.render(series(self.db,time.time()-seconds if seconds else 0),self.config['initial_usd'])
+        result=period_results(self.db,self.config['initial_usd']).get(self.performance_range.get().lower())
+        if result:
+            net=Decimal(result['net_usd'])
+            self.range_return_label.config(text=f"{self.performance_range.get()} change ${net:+.2f} · fees ${Decimal(result['fees_usd']):.2f}"+(' · partial coverage' if result['partial_coverage'] else ''),fg=GREEN if net>=0 else RED)
+
+    def background_changed(self):
+        with self.db:set_meta(self.db,'background_runner',self.background.get())
+        if self.background.get() and self.requested_runner:self.start_runner()
+
+    def login_changed(self):
+        if self.autostart.get():
+            if not Path('/usr/bin/cryptoW').is_file():
+                self.autostart.set(False)
+                messagebox.showinfo('Installed launcher required','Install the .deb before enabling desktop login startup.',parent=self.root);return
+            self.login_path.parent.mkdir(parents=True,exist_ok=True)
+            self.login_path.write_text('[Desktop Entry]\nType=Application\nName=cryptoW\nExec=/usr/bin/cryptoW\nTerminal=false\nX-GNOME-Autostart-enabled=true\n')
+        elif self.login_path.exists():self.login_path.unlink()
+
+    def stop_runner(self):
+        self.requested_runner=False
+        with self.db:
+            set_meta(self.db,'desired_run',False)
+            self.db.execute('UPDATE flags SET stop_requested=1 WHERE id=1')
+        if self.child and self.child.poll() is None:self.child.terminate()
+
+    def open_experiments(self):
+        from .experiment_ui import open_manager
+        open_manager(self)
+
     def close(self):
+        if self.controls.manual_busy:
+            messagebox.showinfo('Order in progress','Wait for the manual order or preview to finish before closing.',parent=self.root);return
+        if getattr(self.controls,'export_busy',False):
+            messagebox.showinfo('Export in progress','Wait for the complete export before closing this window.',parent=self.root);return
         self.stop.set()
-        if self.child and self.child.poll() is None:
-            self.child.terminate()
+        if self.refresh_token:
+            try:self.root.after_cancel(self.refresh_token)
+            except tk.TclError:pass
+        if not self.background.get():self.stop_runner()
         self.root.destroy()
+
 
 
 def launch(db,db_path,config,config_path=None):
