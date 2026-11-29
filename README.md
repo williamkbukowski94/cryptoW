@@ -1,11 +1,11 @@
-# cryptoW 0.11.2
+# cryptoW 0.12.0
 
 Native Ubuntu paper-trading research app with public Kraken data and a replaceable
 exchange adapter. **This version simulates trades; it does not access your Kraken
 account or place real orders.** Software checks do not establish a profitable strategy.
 
 Download [the Ubuntu installer](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-Stop the old runner, close the app, install `cryptow_0.11.2_all.deb` through your
+Stop the old runner, close the app, install `cryptow_0.12.0_all.deb` through your
 package installer, then reopen cryptoW. Existing accounts and recorded losses remain.
 A searchable Snap Store listing still requires publisher setup.
 
@@ -122,3 +122,36 @@ authentication agent. Source-only and strict Snap launches cannot use this reset
 without the installed OS integration; there is no password-free fallback. Local
 administrator polkit/PAM rules control the authentication methods and may override
 system policy. No privileged file operations or real funds are involved.
+
+## Shared collector and lower bandwidth (0.12.0)
+
+All public Kraken requests now pass through one on-demand collector shared by the
+GUI, automatic runner, manual previews and AI exports, across processes and paper
+experiments for the same OS user. A file lock elects the fetching process; other
+clients read the same persisted response. There is no extra daemon or open network
+port. Close every old cryptoW process before upgrading so an old runner cannot
+continue its independent downloading.
+
+Order books and batched tickers are reused for up to 10 seconds, online status for
+60 seconds, and market definitions/minimums for one hour. One-minute strategy candles
+refresh at minute boundaries; five-minute chart candles at five-minute boundaries.
+After startup, candles request a recent overlap, merge corrections and retain the
+rolling history locally. Full minute history refreshes hourly and five-minute
+history every six hours for older corrections. Unfinished candles remain excluded.
+Original fetch timestamps survive cache reads. Expired quotes never become fresh
+by being read again; failed refreshes block the requesting cycle rather than returning
+expired data. A shared 10-second failure delay limits duplicate retries.
+
+The disposable public-data cache is `~/.cache/cryptow/market-data.sqlite3`, with its
+`.lock` file. Absolute XDG_CACHE_HOME overrides the root; Snap uses its common cache.
+It contains no account trades, passwords or balances. Account reset leaves this market
+cache intact. To clear it, stop all cryptoW processes first; the next launch downloads
+initial history again. Cache damage is reported as an error, not silently bypassed
+with duplicate network traffic.
+
+Analysis reports include per-endpoint successful downloads, response-body bytes and
+cache hits since cache creation. These exclude request/TLS overhead and failed
+responses, so they are not an ISP bandwidth meter. Actual savings depend on runtime,
+open windows and markets; no measured percentage reduction is promised. Polling and
+trading conditions remain the same. Preview/export prices can be shared observations
+up to 10 seconds old, with their original timestamps disclosed.

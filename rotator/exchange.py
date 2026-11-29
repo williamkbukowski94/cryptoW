@@ -50,29 +50,25 @@ class Kraken:
     name = 'kraken'
     base_url = 'https://api.kraken.com/0/public/'
 
-    def __init__(self):
-        self.last_request = 0.0
-        self.cache = {}
+    def __init__(self,collector=None):
+        from .collector import Collector
+        self.collector=collector or Collector()
+        self.observations={}
 
-    def _get(self, method, **params):
-        ttl = 60 if method in ('AssetPairs','SystemStatus') else (int(params.get('interval',5))*60 if method=='OHLC' else 0)
-        key=(method,tuple(sorted(params.items())),int(time.time()//(int(params.get('interval',5))*60)) if method=='OHLC' else 0)
-        cached=self.cache.get(key)
-        if cached and time.monotonic()-cached[0]<ttl:
-            return cached[1]
-        # Sequential requests, spaced conservatively. GETs only: no account access.
-        time.sleep(max(0, 1.1 - (time.monotonic() - self.last_request)))
-        self.last_request = time.monotonic()
-        request = Request(self.base_url + method + '?' + urlencode(params),
-                          headers={'User-Agent': 'kraken-rotator-paper/0.1'})
-        with urlopen(request, timeout=20) as response:
-            payload = json.load(response)
+    def _get(self,method,**params):
+        result,stamp=self.collector.get(method,params,self._download)
+        self.observations[method]=stamp
+        return result
+
+    def _download(self,method,params):
+        request=Request(self.base_url+method+'?'+urlencode(params),
+                        headers={'User-Agent':'cryptoW-public-collector/0.12'})
+        with urlopen(request,timeout=20) as response:
+            raw=response.read()
+        payload=json.loads(raw)
         if payload.get('error'):
-            raise RuntimeError('Kraken: ' + ', '.join(payload['error']))
-        if len(self.cache)>100:
-            self.cache.clear()
-        self.cache[key]=(time.monotonic(),payload['result'])
-        return payload['result']
+            raise RuntimeError('Kraken: '+', '.join(payload['error']))
+        return payload['result'],len(raw)
 
     def markets(self, symbols):
         if self._get('SystemStatus')['status'] != 'online':
@@ -100,7 +96,7 @@ class Kraken:
         book = next(iter(self._get('Depth', pair=market.exchange_id, count=1).values()))
         bid, ask = book['bids'][0], book['asks'][0]
         return Snapshot(market, D(bid[0]), D(ask[0]), D(bid[1]), D(ask[1]),
-                        time.time(), candles, 60)
+                        self.observations.get('Depth',time.time()), candles, 60)
 
     def history(self, market: Market, since: int) -> list[tuple[int, Decimal]]:
         """Completed five-minute closes; timestamp each close at interval end."""
@@ -112,7 +108,7 @@ class Kraken:
     def quotes(self, markets: dict[str, Market]) -> dict[str, dict]:
         """Fetch all watched tickers in one public request."""
         result = self._get('Ticker', pair=','.join(m.exchange_id for m in markets.values()))
-        observed = time.time()
+        observed = self.observations.get('Ticker',time.time())
         quotes = {}
         for symbol, market in markets.items():
             value = result[market.exchange_id]

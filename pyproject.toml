@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kraken-rotator"
-version = "0.11.2"
+version = "0.12.0"
 description = "Exchange-adapter based crypto portfolio rotation paper trader"
 requires-python = ">=3.11"
 dependencies = []

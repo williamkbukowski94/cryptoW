@@ -75,7 +75,10 @@ def build_report(db, base, snapshots, now, *, running=None, pending_settings=Non
         stats['sales']+=1;stats['winning_sales']+=D(event['realized_pnl'])>0
         stats['net_realized_usd']=str(D(stats['net_realized_usd'])+D(event['realized_pnl']))
         stats['fees_on_sales_usd']=str(D(stats['fees_on_sales_usd'])+D(event['fee']))
-    document=dict(experiment=meta(db,'experiment'),health=json.loads(health_row[0]) if health_row else None,period_results=period_results(db,config['initial_usd'],now),benchmarks=benchmarks(db,config['initial_usd']),
+    from .collector import Collector
+    try:network_stats=dict(scope='Shared public-data collector for this OS user, since cache creation; successful response-body bytes only, not total network traffic.',methods=Collector().stats())
+    except Exception as exc:network_stats=dict(status='unavailable',error=str(exc))
+    document=dict(collector=network_stats,experiment=meta(db,'experiment'),health=json.loads(health_row[0]) if health_row else None,period_results=period_results(db,config['initial_usd'],now),benchmarks=benchmarks(db,config['initial_usd']),
         report_range=dict(start=start,end=end,note='History and trade statistics use selected dates; account and current diagnostics are as-of report time. Full stored market/reference data remains in the log bundle.'),per_coin_results=symbol_results,app_version=__version__,report_version=3,mode='PAPER SIMULATION',
         as_of_utc=datetime.fromtimestamp(now,timezone.utc).isoformat(),
         guidance='Analyze net results, costs, drawdown and sample size. Suggest slider changes with reasons and out-of-sample paper tests. Do not treat past momentum as a profit prediction. No automatic application of suggestions.',
