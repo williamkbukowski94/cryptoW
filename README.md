@@ -1,11 +1,11 @@
-# cryptoW 0.13.0
+# cryptoW 0.14.0
 
 Native Ubuntu paper-trading research app with public Kraken data and a replaceable
 exchange adapter. **This version simulates trades; it does not access your Kraken
 account or place real orders.** Software checks do not establish a profitable strategy.
 
 Download [the Ubuntu installer](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-Stop the old runner, close the app, install `cryptow_0.13.0_all.deb` through your
+Stop the old runner, close the app, install `cryptow_0.14.0_all.deb` through your
 package installer, then reopen cryptoW. Existing accounts and recorded losses remain.
 A searchable Snap Store listing still requires publisher setup.
 
@@ -96,8 +96,8 @@ The prompt asks for a table of every exact slider value with UI units, bounds,
 steps and reasons, plus matching JSON and a forward paper-test plan. Fees and
 slippage are cost assumptions, not parameters to lower to manufacture profitability.
 It requests no-change when evidence is weak and discloses unread/missing attachments.
-There is no model connection, API key, subscription dependency, automatic import or
-automatic setting change. Review suggestions and apply sliders yourself. Results
+There is no model connection, API key or subscription dependency. Use the reviewed
+JSON import below to apply external suggestions; local automatic tuning is separate. Results
 are candidate experiments; the app cannot identify guaranteed or objectively best
 settings from a report and a current market snapshot.
 
@@ -205,3 +205,43 @@ bars/revisions are retained for export. Long-horizon historical episode diagnost
 may remain insufficient, which never blocks normal trades or the independent forward
 tuner. Frequent trading, automatic tuning and long holding deadlines do not guarantee
 positive returns. Keep paper results separate from any claim about live execution.
+
+## AI settings JSON round trip (0.14.0)
+
+1. Edit your strategy explanation and use **Export AI slider-tuning prompt**.
+   The text contains your report, current market excerpt, exact slider contract and
+   a response template with the current experiment ID and settings snapshot hash.
+   The sibling complete log bundle remains available for deeper analysis.
+2. Attach the text and readable logs to ChatGPT or another model. Ask it to return
+   `cryptoW-settings.json` as specified. It should return one plain UTF-8 JSON object
+   with reasons, evidence limits and a forward paper-test plan, not executable code.
+3. Click **Import slider settings (.json)…**, select the local file, review the
+   current/proposed values, units and reasons, then **Apply imported settings** or
+   Cancel. Nothing is sent anywhere by the file chooser. Importing does not place
+   an order; the running trader uses applied settings at its next cycle.
+
+The format is `cryptow.slider-settings`, schema version 1. Required fields are
+format, schema_version, experiment_id, base_settings_sha256, decision,
+proposed_ui_values, reasons, evidence_limits and forward_test_plan. The export
+supplies exact IDs, hash and all supported keys; copy them rather than inventing
+values. UI percentages are literal percentages: 0.8 is 0.8%, converted to the
+internal fraction 0.008. USD/seconds/count are literal; the deadline checkbox uses
+true/false. Every slider must appear, with no extra keys. Mode, exchange, account
+balance, credentials and arbitrary application settings cannot be imported.
+
+Changed values must satisfy UI range/step and combined account-setting validation.
+Decimals are validated without silent rounding. Exact unchanged legacy values may
+be retained. Files with duplicate keys, nonfinite values, booleans in numeric fields,
+wrong experiment, unsupported schema, missing/extra keys, or outdated applied-settings
+hashes are rejected. Files are limited to 256 KiB. The snapshot hash prevents accidental
+stale imports, not malicious modification or proof that AI advice is trustworthy.
+If settings changed since export (including local tuning), export a new prompt.
+
+A changed import replaces unsaved previews, saves settings with an audit record,
+disables local tuning and clears its shadow trial. Re-enable the local tuner when
+you want it to start comparing the imported configuration. Existing holdings, cash,
+trade history, risk-halt flags and running/paused state are preserved. A no-change
+proposal does nothing, including leaving tuner state alone. The review revalidates
+settings under the account lock before a single transaction; failures roll back the
+import. Prior applied values, reasons, file hash and proposed changes are journaled
+for analysis. JSON format validity is not evidence that a trading proposal will profit.

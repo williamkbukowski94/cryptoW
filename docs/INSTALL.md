@@ -1,14 +1,14 @@
-# Install and update cryptoW 0.13.0
+# Install and update cryptoW 0.14.0
 
 1. Stop the current paper trader and close cryptoW.
-2. Download `cryptow_0.13.0_all.deb` from [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
+2. Download `cryptow_0.14.0_all.deb` from [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
 3. Open it in Ubuntu's package installer/App Center, install and authenticate.
 4. Reopen cryptoW from Applications. Review settings, then Start paper trader.
 
 If the .deb opens in Archive Manager, use Open With to select a package installer.
 This local-file installer does not create a searchable online store listing; see
 [STORE.md](STORE.md). An optional terminal route is
-`sudo apt install ./cryptow_0.13.0_all.deb`. Launch with `cryptoW` as your normal user.
+`sudo apt install ./cryptow_0.14.0_all.deb`. Launch with `cryptoW` as your normal user.
 Python/Tk dependencies come from Ubuntu package sources. Ubuntu CI currently tests
 on 24.04; the package targets Ubuntu 26.04 and uses architecture-independent Python.
 
@@ -95,7 +95,7 @@ OS integration and must use the installed .deb for the authenticated reset.
 ## Bandwidth collector upgrade
 
 Stop the trader and close **all** older cryptoW windows/runners before installing
-0.13.0. The new GUI, runner and export/manual operations share one public-data cache
+0.14.0. The new GUI, runner and export/manual operations share one public-data cache
 across processes. Books/tickers can be reused for up to 10 seconds; the original
 observation time is preserved. The disposable cache lives under ~/.cache/cryptow
 (or the absolute XDG_CACHE_HOME / Snap common cache). This is separate from account
@@ -118,3 +118,21 @@ Holding duration accepts seconds through 2,419,200 (28 days). Presets include on
 two and four weeks. Profit, stop and risk exits can still act sooner. A four-week
 holding deadline needs at least eight weeks before the local tuner may promote a
 candidate. The AI prompt exporter remains a separate, manual workflow.
+
+## Import reviewed AI slider settings
+
+Use Export AI slider-tuning prompt to send your report, needs, market data and the
+versioned response template to an external model. Save its plain JSON response on
+your computer. Use Import slider settings (.json), review the change table/reasons,
+then Apply imported settings. Cancel leaves applied settings and unsaved previews
+unchanged. A changed import overrides unsaved previews and disables local tuning;
+re-enable it if desired. No-change imports leave everything alone.
+
+JSON uses UI percentages (0.8 = 0.8%), literal USD/seconds/count and a true/false
+deadline checkbox. The file must include the exact experiment ID/settings hash and
+every supported key from the export. Old exports without this format cannot import;
+generate a new prompt with this release. If current settings changed since export,
+the import is rejected—export again. No upload, model connection or automatic order
+is performed. Existing holdings, account history, pause/run state and risk halts
+remain. Costs or risk-setting changes in a proposal require your review like all
+other settings. Files are capped at 256 KiB and contain data only.

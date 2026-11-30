@@ -61,6 +61,36 @@ class AccountChartTests(unittest.TestCase):
                 self.assertTrue((bundles[0]/'manifest.json').is_file())
                 self.assertTrue((bundles[0]/'analysis.txt').is_file())
                 self.assertEqual(app.config['required_conditions'],3)
+                # Local AI JSON round trip: review/cancel preserves unsaved preview;
+                # explicit Apply updates actual settings, slider values and tuner state.
+                from rotator.settings_json import response_template
+                from rotator.ai_tuning import controls_spec
+                from rotator.control_panel import SLIDERS,HELP
+                from rotator.performance import set_meta
+                import json
+                proposal=response_template(app.config,meta(db,'experiment')['id'],controls_spec(app.config,SLIDERS,HELP))
+                proposal['decision']='paper_test';proposal['proposed_ui_values']['target_profit_usd']='0.02'
+                settings_path=Path(tmp)/'settings.json';settings_path.write_text(json.dumps(proposal))
+                def review_button(title):
+                    review=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel) and w.title()=='Review imported slider settings')
+                    return next(w for row in review.winfo_children() for w in row.winfo_children() if isinstance(w,tk.Button) and w['text']==title)
+                app.controls.slider_vars['target_profit_usd'].set(.03);app.controls.changed('target_profit_usd')
+                with patch('rotator.import_ui.filedialog.askopenfilename',return_value=str(settings_path)):
+                    app.controls.import_settings();root.update()
+                    self.assertTrue(app.controls.import_busy)
+                    review_button('Cancel').invoke()
+                    self.assertTrue(app.controls.dirty)
+                    self.assertEqual(app.controls.slider_vars['target_profit_usd'].get(),.03)
+                    self.assertEqual(app.config['target_profit_usd'],'0.01')
+                    with db:set_meta(db,'tuning_enabled',True)
+                    app.controls.import_settings();root.update()
+                    review_button('Apply imported settings').invoke();root.update()
+                    self.assertFalse(app.controls.import_busy)
+                    self.assertFalse(app.controls.dirty)
+                    self.assertEqual(app.config['target_profit_usd'],'0.02')
+                    self.assertEqual(app.controls.slider_vars['target_profit_usd'].get(),.02)
+                    self.assertFalse(meta(db,'tuning_enabled'))
+                self.assertEqual(load(db,app.config)['cash'],'20')
                 # Cancel confirmation: no system authentication or Stop occurs.
                 with patch('rotator.reset_ui.messagebox.askyesno',return_value=False),patch('rotator.reset_account.authorize_reset') as auth,patch.object(app,'stop_runner') as stop:
                     app.reset_account();root.update()

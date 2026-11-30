@@ -6,7 +6,7 @@ from tkinter import ttk,messagebox
 
 
 def open_reset(owner):
-    if getattr(owner,'reset_busy',False) or owner.controls.manual_busy or owner.controls.export_busy:
+    if getattr(owner,'reset_busy',False) or owner.controls.manual_busy or owner.controls.export_busy or getattr(owner.controls,'import_busy',False):
         messagebox.showinfo('Operation in progress','Wait for the current operation before resetting.',parent=owner.root);return
     window=tk.Toplevel(owner.root);window.title('Reset paper account');window.transient(owner.root);window.grab_set()
     window.configure(bg='#121d2b');window.geometry('570x350')

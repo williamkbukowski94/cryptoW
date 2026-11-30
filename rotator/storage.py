@@ -132,9 +132,14 @@ def save_thresholds(db, base, values):
         raise ValueError('Supply exactly the supported strategy thresholds')
     config = {**base, **values}
     validate(config)
-    with db:
-        db.execute('INSERT INTO settings VALUES (1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value',
-                   (json.dumps({key: config[key] for key in THRESHOLD_KEYS}),))
-        db.execute('INSERT INTO events(time,value) VALUES (?,?)',
-                   (time.time(), json.dumps(dict(kind='settings', reason='Strategy thresholds updated', values=values))))
+    with db:write_thresholds(db,config,values)
     return config
+
+
+def write_thresholds(db,config,values,details=None):
+    """Caller owns transaction; config must have passed validate."""
+    db.execute('INSERT INTO settings VALUES (1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value',
+               (json.dumps({key:config[key] for key in THRESHOLD_KEYS}),))
+    event=dict(kind='settings',reason='Strategy thresholds updated',values=values)
+    event.update(details or {})
+    db.execute('INSERT INTO events(time,value) VALUES (?,?)',(time.time(),json.dumps(event)))

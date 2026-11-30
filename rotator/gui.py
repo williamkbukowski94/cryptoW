@@ -607,6 +607,8 @@ class Dashboard:
         open_manager(self)
 
     def close(self):
+        if getattr(self.controls,'import_busy',False):
+            messagebox.showinfo('Settings review open','Apply or cancel the imported settings review before closing.',parent=self.root);return
         if self.reset_busy:
             messagebox.showinfo('Reset in progress','Complete or cancel the system authentication and wait for reset to finish.',parent=self.root);return
         if self.controls.manual_busy:

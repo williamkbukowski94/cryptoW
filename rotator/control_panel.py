@@ -114,6 +114,7 @@ class Controls:
         self.evaluation_busy=False
         self.manual_busy=False
         self.export_busy=False
+        self.import_busy=False
         self.last_checks=[]
         self.slider_vars={}
         self.slider_labels={}
@@ -203,7 +204,8 @@ class Controls:
         self.ai_strategy.insert('1.0',meta(owner.db,'ai_strategy',DEFAULT_STRATEGY))
         self.ai_strategy.pack(fill='x',padx=12)
         owner.button(manual_parent,'Export AI slider-tuning prompt',lambda:self.export_report(ai=True)).pack(anchor='w',padx=12,pady=8)
-        owner.label(manual_parent,'Fetches fresh public market data. Attach the prompt + logs to your AI.\nReview suggestions and apply sliders manually; no API calls or automatic tuning.',fg=MUTED,size=8,justify='left',wraplength=600).pack(anchor='w',padx=12,pady=(0,8))
+        owner.button(manual_parent,'Import slider settings (.json)…',self.import_settings).pack(anchor='w',padx=12,pady=(0,8))
+        owner.label(manual_parent,'Fetches fresh public market data. Attach the prompt + logs to your AI.\nAsk your AI for a settings JSON file, then Import to review and apply it. No AI API connection.',fg=MUTED,size=8,justify='left',wraplength=600).pack(anchor='w',padx=12,pady=(0,8))
         owner.label(manual_parent,'Includes all fills, recorded decision metrics and current account outcome. No credentials.',fg=MUTED,size=8,wraplength=600).pack(anchor='w',padx=12,pady=(0,12))
 
     def build_manual(self,parent):
@@ -438,6 +440,10 @@ class Controls:
         if selected and int(selected[0])<len(self.last_checks):
             item=self.last_checks[int(selected[0])]
             self.check_detail.config(text=METRIC_HELP.get(item['label'],'')+'\n'+f'{item["label"]}: {item["actual"]}. Required: {item["required"]}. Attainment {item["attainment"]:g}%. Readiness is not a probability.')
+
+    def import_settings(self):
+        from .import_ui import open_import
+        open_import(self)
 
     def export_report(self,ai=False):
         if self.export_busy:return

@@ -43,8 +43,11 @@ def build_prompt(report,config,snapshots,sliders,explanations,strategy=DEFAULT_S
         markets[symbol]=dict(bar_seconds=snap.bar_seconds,total_available_bars=len(snap.candles),
             excerpt_bars=len(rows),excerpt_only=len(rows)<len(snap.candles),
             candles_open_time_close=[[t,str(p)] for t,p in rows])
-    payload=dict(app_version=__version__,mode='PAPER ONLY',user_strategy=strategy,
-        slider_contract=controls_spec(config,sliders,explanations),
+    contract=controls_spec(config,sliders,explanations)
+    from .settings_json import response_template
+    template=response_template(config,(report.get('experiment') or {}).get('id'),contract)
+    payload=dict(response_template=template,app_version=__version__,mode='PAPER ONLY',user_strategy=strategy,
+        slider_contract=contract,
         market_excerpt=markets,complete_bundle=bundle_name,
         analysis_report=report)
     return '''cryptoW AI SLIDER-TUNING REQUEST
@@ -52,7 +55,7 @@ def build_prompt(report,config,snapshots,sliders,explanations,strategy=DEFAULT_S
 Analyze the data below and propose ONE cautious paper-test configuration, or explain
 why the evidence is inadequate and recommend leaving settings unchanged. You are
 not executing orders. No model/API is connected by this export; the user will
-review your response and manually apply any chosen settings.
+review your JSON in cryptoW before applying any chosen settings.
 
 Objective: follow user_strategy inside the data. Evaluate account-wide net USD
 change after recorded costs, including unrealized losses. A high win rate, frequent
@@ -80,10 +83,23 @@ Use these steps:
    proposed. If a current saved setting is already outside the UI, disclose the
    mismatch and avoid silently rounding it. Percent UI values are percentage points:
    0.8 means 0.8%, config fraction 0.008. USD/seconds/count are literal units.
-5. Give matching JSON with keys decision ('paper_test' or 'no_change'),
-   proposed_ui_values (all keys), reasons (by key), evidence_limits and
-   forward_test_plan. For no_change return current values, clearly identifying any
-   out-of-range legacy value. Do not claim the JSON imports automatically.
+5. Return a downloadable UTF-8 .json file (or one JSON object the user can save as
+   cryptoW-settings.json), following response_template EXACTLY. No Markdown fences,
+   comments, extra keys or executable code inside the file. Copy format,
+   schema_version, experiment_id and base_settings_sha256 unchanged; the hash is an
+   export snapshot identifier, not authentication. Include ALL proposed_ui_values
+   and a reason for EACH key. Use decision 'paper_test' for a candidate change or
+   'no_change' when unsupported. Include evidence_limits (array of strings) and
+   forward_test_plan (string); put your strategy explanation/table rationale there
+   and in reasons so the JSON file is sufficient. Percent values use UI percentages,
+   never fractions: 0.8 = 0.8%, NOT 80%. Seconds/USD/count are literal. Use true/false
+   for time_exit_enabled. Changed numbers must respect UI bounds and step sizes.
+   Unchanged exact legacy values may be copied as-is; never silently round them.
+   This file is importable through cryptoW's reviewed Import slider settings button.
+   Nothing is applied until the user confirms. A file for different/changed account
+   settings is rejected and needs a new export. A changed import disables local
+   automatic tuning until the user re-enables it; no_change leaves everything alone.
+
 6. Explain tradeoffs, changes most responsible for behavior, and a subsequent
    forward paper-test plan with costs, net P/L, drawdown, trade count and a matching
    cash/price baseline. Keep loss limits within the user's stated budget; if no

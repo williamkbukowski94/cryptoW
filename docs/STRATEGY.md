@@ -146,3 +146,24 @@ references and after-state snapshots for AI export. Actual runner committed mark
 remain distinct. Reset/new experiments inherit neither opt-in nor shadow performance.
 No AI API or extra collector downloads are used. The former absence of any automatic
 parameter changes is superseded only by this explicit local opt-in feature.
+
+## 0.14 external JSON settings exchange
+
+Prompt exports embed a schema-v1 response template and current settings hash/experiment
+ID. JSON input is capped at 256 KiB, UTF-8, duplicate-key/nonfinite rejecting and
+Decimal parsed. Allowlist only displayed sliders plus time_exit_enabled; enforce
+UI percentages (convert /100), literal USD/seconds/count, boolean type and changed
+value bounds/grid. Preserve unchanged legacy off-grid values. Core validation still
+checks combined constraints such as reserve < initial balance. Unknown/missing keys,
+wrong experiments and changed applied snapshots fail closed. The hash is a snapshot
+identifier, not an authenticity signature or an assessment of model quality.
+
+Local review shows all changed fields with units/reasons and a forward plan. Cancel
+is read-only. Recheck the original proposal against current applied settings inside
+BEGIN IMMEDIATE while holding the trade lock. Settings, journal and local-tuner
+disablement commit together or roll back. Source is json_import; retain filename
+basename, file SHA256, before/after fields and evidence text. No account state or
+pause/run flags are modified. Replacing unsaved slider previews and disabling the
+local tuner are disclosed before Apply. No-change proposals write nothing. Imported
+text is untrusted data, never evaluated or used as commands. AI output remains a
+user-reviewed paper experiment; the app does not claim to validate profitability.

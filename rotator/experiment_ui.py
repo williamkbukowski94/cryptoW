@@ -12,7 +12,7 @@ from .storage import connect
 
 
 def open_manager(owner):
-    if owner.controls.manual_busy or getattr(owner.controls,'export_busy',False):
+    if owner.controls.manual_busy or getattr(owner.controls,'export_busy',False) or getattr(owner.controls,'import_busy',False):
         messagebox.showinfo('Order in progress','Wait for the manual order or export to finish before switching experiments.',parent=owner.root);return
     root=root_for(owner.db_path)
     legacy=root/'legacy-paths.json'
