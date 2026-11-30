@@ -1,4 +1,4 @@
-"""Portable tuning prompt; no model calls, credentials, or automatic setting changes."""
+"""Portable tuning prompt; no model calls, credentials, or AI-driven setting changes."""
 import json
 from decimal import Decimal
 from . import __version__
@@ -61,6 +61,8 @@ trades or a tiny profit target alone do not establish positive expected returns.
 Use these steps:
 1. Check experiment/version, actual timestamps, observation coverage, active settings,
    manual vs automatic fills, costs, current market freshness and candidate blockers.
+   If automatic_tuning is enabled, distinguish its shadow wallets and observations
+   from committed account fills. Manual setting changes restart its forward trial.
    Distinguish an application problem, an execution-size constraint, strategy losses
    and insufficient evidence. Current quotes are a timestamped snapshot, not live.
 2. Explain the implemented policy: 1–3 passing trend/recent/efficiency conditions;

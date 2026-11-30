@@ -35,6 +35,15 @@ class AccountChartTests(unittest.TestCase):
                 self.assertNotIn('entry_score_min',app.controls.slider_vars)
                 app.controls.slider_vars['required_conditions'].set(3);app.controls.changed('required_conditions');app.controls.apply()
                 self.assertEqual(app.config['required_conditions'],3)
+                app.controls.slider_vars['profit_horizon_seconds'].set(2419200)
+                app.controls.apply()
+                self.assertEqual(app.config['profit_horizon_seconds'],2419200)
+                self.assertIn('wk',app.controls.slider_labels['profit_horizon_seconds']['text'])
+                app.controls.auto_tuning.set(True);app.controls.tuning_changed()
+                from rotator.performance import meta
+                self.assertTrue(meta(db,'tuning_enabled'))
+                app.controls.auto_tuning.set(False);app.controls.tuning_changed()
+                self.assertFalse(meta(db,'tuning_enabled'))
                 app.performance_range.set('All');app.refresh_performance(True)
                 self.assertTrue(app.performance_chart.rows)
                 # Complete the new export through the GUI worker, with synthetic public data.

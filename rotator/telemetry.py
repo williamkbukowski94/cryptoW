@@ -34,7 +34,7 @@ def remember_bars(db,snapshots,config=None):
                     db.execute('INSERT OR REPLACE INTO bars VALUES (?,?,?,?)',(symbol,snap.bar_seconds,t,str(p)))
                     db.execute('INSERT INTO bar_revisions(symbol,seconds,time,price) VALUES (?,?,?,?)',(symbol,snap.bar_seconds,t,str(p)))
     import math
-    limits={symbol:max(10080,math.ceil((config or {}).get('profit_horizon_seconds',3600)/snap.bar_seconds)*60) for symbol,snap in snapshots.items()}
+    limits={symbol:min(43200,max(10080,math.ceil((config or {}).get('profit_horizon_seconds',3600)/snap.bar_seconds)*60)) for symbol,snap in snapshots.items()}
     cutoff=db.execute('SELECT coalesce(max(id),0) FROM bar_revisions').fetchone()[0]
     return {symbol:replace(snap,history_revision=cutoff,history_limit=limits[symbol],candles=tuple((t,__import__('decimal').Decimal(p)) for t,p in reversed(db.execute('SELECT time,price FROM bars WHERE symbol=? AND seconds=? AND time<=? ORDER BY time DESC LIMIT ?',(symbol,snap.bar_seconds,snap.candles[-1][0],limits[symbol])).fetchall()))) for symbol,snap in snapshots.items()}
 

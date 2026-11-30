@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, simpledialog
 from .evaluation import evaluate, check
 from .exchange import Kraken
-from .core import D,minimum_order,equity
+from .core import D,minimum_order,equity,MAX_HOLD_SECONDS
 from .reporting import build_report
 from .operations import fetch_snapshots, manual_order, trade_lock
 from .storage import effective_config, save_thresholds
@@ -25,7 +25,7 @@ SLIDERS=(
  ('cash_reserve_usd','Minimum USD cash reserve',.10,19,.10),
  ('fee_rate','Assumed fee per side',.01,1,.01),
  ('slippage_rate','Assumed slippage per side',.01,1,.01),
- ('profit_horizon_seconds','Maximum holding time (seconds)',1,86400,1),
+ ('profit_horizon_seconds','Maximum holding time (seconds)',1,MAX_HOLD_SECONDS,1),
  ('target_profit_usd','Net profit exit target (USD)',.01,1,.01),
  ('stop_loss_fraction','Maximum position net loss',.1,10,.1),
  ('required_conditions','Required conditions (of 3)',1,3,1),
@@ -54,7 +54,7 @@ HELP={
  'cash_reserve_usd':'Cash automatic purchases must leave untouched. Minimum $0.10. Fees are included before checking the reserve.',
  'stop_loss_fraction':'Exit to USD when estimated proceeds after selling costs are below fee-inclusive purchase cost by this percentage. Execution may be delayed or blocked by market constraints; not a guaranteed loss cap.',
  'entry_score_min':'Fraction of three signals passing: trend threshold, recent threshold and strictly positive recent momentum. Historical statistics are informational and never block entries.',
- 'profit_horizon_seconds':'Maximum time held before attempting to sell to USD. Also the historical replay holding deadline. Available prices are one-minute: sub-minute horizons cannot support historical entry evidence. Exits run on the next valid evaluation; this is not a guaranteed execution deadline.',
+ 'profit_horizon_seconds':'Maximum time held before attempting to sell to USD, from 1 second to 28 days (4 weeks). Stops, risk exits and profit targets can sell sooner. Also the historical replay holding deadline. Available prices are one-minute: sub-minute horizons cannot support historical entry evidence. Exits run on the next valid evaluation; this is not a guaranteed execution deadline.',
  'fee_rate':'Simulation fee charged on each buy and sell, in percent. Enter your verified Kraken spot/API taker fee tier; this app cannot read your account fees. Do not lower it merely to make trades pass.',
  'slippage_rate':'Extra adverse price movement assumed on each buy and sell, in percent, in addition to the observed spread and exchange fee. This is an estimate, not a measured fill.',
  'target_profit_usd':'Sell the entire holding to USD when estimated net proceeds exceed remaining fee-inclusive cost by this USD amount. Entry evidence replays this same exit rule with normalized order size; no future price extrapolation is used.',
@@ -74,7 +74,7 @@ METRIC_HELP={
  'Required entry conditions':HELP['required_conditions'],
  'Same-coin re-entry':HELP['reentry_seconds'],
  'Round-trip costs':'Known modeled friction from buying and immediately selling at the quoted spread, configured fees and slippage. Required break-even price rise is a cost hurdle, not a forecast.',
- 'profit_horizon_seconds':'Hypothetical time allowed to earn the target: 1 second to 24 hours. The recent-window percentage rise is scaled linearly by this duration, then fees, spread and slippage are deducted. Longer durations can allow more entries, but this is not a forecast. Strategy bars are one-minute; checks target 10 seconds. Does not force an exit or guarantee profit by a deadline. Type exact seconds in the box (3600 = 1 hour; 86400 = 24 hours).',
+ 'profit_horizon_seconds':HELP['profit_horizon_seconds'],
  'fee_rate':'Simulation fee charged on each buy and sell, in percent. Enter your verified Kraken spot/API taker fee tier; this app cannot read your account fees. Do not lower it merely to make trades pass.',
  'slippage_rate':'Extra adverse price movement assumed on each buy and sell, in percent, in addition to the observed spread and exchange fee. This is an estimate, not a measured fill.',
  'Destination trend gain':HELP['entry_return'],'Destination recent gain':HELP['min_recent_return'],'Source trend gain':HELP['take_profit_return'],
@@ -100,7 +100,7 @@ def slider_text(key,value):
     if key=='required_conditions':return f'{value:g} of 3'
     if key=='reentry_seconds':return f'{value:g} s'
     if key=='profit_horizon_seconds':
-        return f'{value:g} s' if value<60 else (f'{value/60:.1f} min' if value<3600 else f'{value/3600:.2f} h')
+        return (f'{value/604800:.2f} wk' if value>=604800 else f'{value/86400:.2f} d' if value>=86400 else f'{value/3600:.2f} h' if value>=3600 else f'{value/60:.1f} min' if value>=60 else f'{value:g} s')
     return f'{value:g} s' if key=='cooldown_seconds' else (f'${value:.2f}' if key in ('target_profit_usd','cash_reserve_usd','max_order_usd','daily_loss_usd') else f'{value:.2f}%')
 
 class Controls:
@@ -163,7 +163,7 @@ class Controls:
                            command=lambda value,k=key:self.changed(k))
             scale.pack(side='left',fill='x',expand=True)
             if key=='profit_horizon_seconds':
-                tk.Spinbox(row,from_=1,to=86400,textvariable=variable,width=8,bg=PANEL,fg=TEXT,insertbackground=TEXT,command=lambda:self.changed('profit_horizon_seconds')).pack(side='left',padx=4)
+                tk.Spinbox(row,from_=1,to=MAX_HOLD_SECONDS,textvariable=variable,width=8,bg=PANEL,fg=TEXT,insertbackground=TEXT,command=lambda:self.changed('profit_horizon_seconds')).pack(side='left',padx=4)
             label=owner.label(row,slider_text(key,variable.get()),size=8,width=8,anchor='e')
             label.pack(side='right')
             self.slider_labels[key]=label
@@ -172,6 +172,16 @@ class Controls:
             self.slider_status[key]=badge
         self.time_exit=tk.BooleanVar(value=owner.config['time_exit_enabled'])
         tk.Checkbutton(parent,text='Attempt sale at maximum holding time',variable=self.time_exit,command=lambda:self.changed('profit_horizon_seconds'),bg=PANEL,fg=TEXT,selectcolor=PANEL,activebackground=PANEL,activeforeground=TEXT).pack(anchor='w',padx=12)
+        presets=tk.Frame(parent,bg=PANEL);presets.pack(fill='x',padx=12,pady=3)
+        owner.label(presets,'Holding-time presets',fg=MUTED,size=8).pack(side='left')
+        holding_choice=ttk.Combobox(presets,values=['1 hour','1 day','1 week','2 weeks','4 weeks'],state='readonly',width=12)
+        holding_choice.pack(side='left',padx=8)
+        holding_choice.bind('<<ComboboxSelected>>',lambda event:self.slider_vars['profit_horizon_seconds'].set({'1 hour':3600,'1 day':86400,'1 week':604800,'2 weeks':1209600,'4 weeks':2419200}[holding_choice.get()]))
+        from .performance import meta
+        self.auto_tuning=tk.BooleanVar(value=meta(owner.db,'tuning_enabled',False))
+        tk.Checkbutton(parent,text='Automatically tune entry sliders (local forward paper tests)',variable=self.auto_tuning,command=self.tuning_changed,bg=PANEL,fg=TEXT,selectcolor=PANEL,activebackground=PANEL,activeforeground=TEXT).pack(anchor='w',padx=12)
+        self.tuning_status=owner.label(parent,'',fg=MUTED,size=8,wraplength=500,justify='left')
+        self.tuning_status.pack(fill='x',padx=12,pady=4)
         self.resize_minimum=tk.BooleanVar(value=owner.config.get('resize_minimum_orders',True))
         owner.label(parent,'History is diagnostic only · trades use current signals and account checks',fg=MUTED,size=8).pack(anchor='w',padx=12)
         bottom=tk.Frame(parent,bg=PANEL)
@@ -234,12 +244,12 @@ class Controls:
             self.changed('profit_horizon_seconds')
         except (ValueError,tk.TclError,ArithmeticError):
             self.dirty=True
-            self.settings_status.config(text='Enter a whole horizon from 1 to 86400 seconds',fg=RED)
+            self.settings_status.config(text='Enter a whole horizon from 1 to 2419200 seconds (28 days)',fg=RED)
 
     def pending(self):
         horizon=self.slider_vars['profit_horizon_seconds'].get()
-        if not horizon.is_integer() or not 1<=horizon<=86400:
-            raise ValueError('Horizon must be a whole number from 1 to 86400 seconds')
+        if not horizon.is_integer() or not 1<=horizon<=MAX_HOLD_SECONDS:
+            raise ValueError('Horizon must be a whole number from 1 to 2419200 seconds (28 days)')
         return {**{key:self.owner.config[key] for key in __import__('rotator.storage',fromlist=['THRESHOLD_KEYS']).THRESHOLD_KEYS},'time_exit_enabled':self.time_exit.get(),**{key:(int(v.get()) if key in ('cooldown_seconds','reentry_seconds','required_conditions','profit_horizon_seconds') else str(Decimal(str(v.get()))/(1 if key in ('target_profit_usd','cash_reserve_usd','max_order_usd','daily_loss_usd') else 100))) for key,v in self.slider_vars.items()}}
 
     def show_slider_help(self,key):
@@ -328,7 +338,29 @@ class Controls:
                 action='FILLED (paper)' if value['executed'] else 'PREVIEW — not placed'
                 self.manual_status.config(text=f'{action}: {event["side"].upper()} {quantity(event["quantity"])} {event["symbol"]}\nValue {money(event["notional"])} · fee {money(event["fee"])} · USD after {money(event["cash_after"])}',fg=GREEN)
 
+    def tuning_changed(self):
+        try:
+            from .tuning import set_enabled
+            with trade_lock(self.owner.db_path,blocking=False):set_enabled(self.owner.db,self.auto_tuning.get())
+        except Exception as exc:
+            from .performance import meta
+            self.auto_tuning.set(meta(self.owner.db,'tuning_enabled',False))
+            self.tuning_status.config(text=str(exc),fg=RED)
+
     def refresh(self,state,paused,running):
+        from .performance import meta
+        self.auto_tuning.set(meta(self.owner.db,'tuning_enabled',False))
+        status=meta(self.owner.db,'tuning_status',{})
+        decision=status.get('decision',{})
+        self.tuning_status.config(text=status.get('reason','Tuning is off. Enable to compare nearby entry settings with new data.')+(' · %.1f / %.1f days; >=10 sales per comparison; 3 winning daily comparisons required.'%(decision['elapsed_seconds']/86400,decision['minimum_elapsed_seconds']/86400) if decision else ''))
+        if not self.dirty:
+            self.initializing=True
+            for key,var in self.slider_vars.items():
+                value=slider_value(key,self.owner.config[key])
+                if var.get()!=value:var.set(value)
+                self.slider_labels[key].config(text=slider_text(key,value))
+            self.time_exit.set(self.owner.config['time_exit_enabled'])
+            self.initializing=False
         if time.time()-self.last_request>=10 and not self.evaluation_busy:
             self.evaluate_now()
         if self.snapshots is None:

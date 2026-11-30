@@ -1,19 +1,22 @@
-# cryptoW 0.12.0
+# cryptoW 0.13.0
 
-Reduce duplicate bandwidth with one shared on-demand Kraken collector. Charts,
-evaluation previews, automatic runners, manual orders and AI exports reuse public
-responses across processes for the same user. Serialized fetching prevents clients
-from downloading the same cached resource concurrently; no extra daemon is needed.
+Add opt-in automatic entry-slider tuning using local forward shadow paper accounts.
+Compare current settings with two one-step neighbors using subsequently observed
+markets. Promote trend/recent/efficiency thresholds only after minimum duration,
+sale-count, net-after-cost, drawdown and paired-day comparisons pass. Other sliders,
+fees, reserve, sizing, stops, risk limits and holding deadline stay user-controlled.
 
-Reuse books/tickers for up to 10 seconds, status for 60 seconds and market metadata
-for one hour. Update candles incrementally after startup, with periodic full
-refreshes for older corrections. Keep original observation timestamps, exclude
-unfinished candles and fail closed on expired data/failed refreshes. Coordinate
-request pacing and short failure backoff across clients. Analysis reports now expose
-successful response-body bytes, download counts and cache hits by endpoint.
+Enable Automatically tune entry sliders and Start the trader. Waiting is at least
+three days or twice the holding horizon, plus outcome requirements; no winner means
+no change. Normal account trading does not wait for tuning. Persist trial progress,
+log automatic changes and export shadow evidence. The GUI shows progress and updates
+applied sliders. Disable at any time; new/reset experiments start disabled.
 
-Stop the runner and close all older cryptoW processes before installing. Existing
-accounts/settings remain intact. The shared cache is disposable public market data;
-it is separate from paper account history and survives paper resets. No trading
-rules or evaluation frequency are changed. Savings vary with usage; network meter
-measurements are needed for an actual MB/hour comparison. Still paper trading only.
+Extend maximum holding duration to 28 days with hour/day/week presets and readable
+units. Profit/stop/risk exits can act sooner. Four-week deadlines require at least
+eight weeks of subsequent tuning observations. Bound repeated historical input loads
+to 43,200 bars; retain raw bars/revisions for export. Historical diagnostics remain
+non-gating. No AI API, paid service or additional market downloads are added.
+
+Stop the old runner and close cryptoW before installing. Existing balances/settings
+are preserved. Still paper only; automatic tuning does not establish profitability.

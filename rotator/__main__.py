@@ -132,6 +132,11 @@ def main():
                             events = step(trial, snapshots, config, now,report=report)
                             events = commit(db, trial, events,audit=audit)
                             state = load(db, config)
+                            from .tuning import tick
+                            try:tick(db,base_config,state,snapshots,now)
+                            except Exception as tuning_error:
+                                from .performance import set_meta
+                                with db:set_meta(db,'tuning_status',dict(reason='Tuning error; account policy unchanged: '+str(tuning_error)))
                         health(db,status='running',pid=os.getpid(),last_success=time.time(),error=None,failures=0)
                         failures=0
                         short_events=[{k:v for k,v in event.items() if k not in ('decision_context','market_requirements')} for event in events]

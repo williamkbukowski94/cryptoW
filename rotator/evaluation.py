@@ -89,10 +89,12 @@ def history_diagnostics(snapshot,config,window):
     return details
 
 
-def evaluate(state,snapshots,config,now,paused=False,running=True):
+def evaluate(state,snapshots,config,now,paused=False,running=True,diagnostics=True):
     """Independent exits precede signal-based entries; history is diagnostic only. No atomic rotation."""
     if now<state.get('last_evaluation',0):raise ValueError('Clock moved backward relative to last evaluation; waiting for wall clock recovery')
     from .policy import required_count,entry_conditions,round_trip_cost,reentry_status,buy_budget
+    def evidence(snap,cfg,seconds):
+        return history_diagnostics(snap,cfg,seconds) if diagnostics else dict(status='omitted_in_forward_shadow',diagnostic_only=True,entry_basis='current_signals_unvalidated')
     snapshots,alignment=align_market_data(snapshots,config,now)
     candle=alignment['common_bar_open']
     updated=risk_state(state,snapshots,config,now)
@@ -150,7 +152,7 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
             break_even_rise=str(cost),method='Eligible entries: conditions descending, observed recent move / round-trip cost descending, directional efficiency descending, spread ascending, symbol tie-break. Not a profit forecast.')
         checks=copy.deepcopy(common)+[check('Required entry conditions',f'{count}/3',f'>= {required_count(config)} conditions',qualifies),
             check('Same-coin re-entry',reentry_reason,'Delay AND fresh reset-to-qualifying signal',allowed)]
-        details=history_diagnostics(snap,config,windows[symbol]['trend_seconds'])
+        details=evidence(snap,config,windows[symbol]['trend_seconds'])
         details['signal_checks']=conditions
         trial=copy.deepcopy(updated);events=[];error=None;requirements=None
         try:
@@ -160,7 +162,7 @@ def evaluate(state,snapshots,config,now,paused=False,running=True):
             checks.append(check('Market minimums',f"{requirements['requested_quantity']} coins / ${D(requirements['requested_notional']):.6f}",f">= {requirements['required_quantity']} coins / ${requirements['exchange_minimum_cost']} floor",requirements['passed']))
             if not requirements['passed']:raise ValueError(requirements['reason'])
             event=fill(trial,snap,'buy',budget/price,{**config,'_snapshots':snapshots,'_now':now})
-            details=history_diagnostics(snap,{**config,'max_order_usd':event['notional']},windows[symbol]['trend_seconds'])
+            details=evidence(snap,{**config,'max_order_usd':event['notional']},windows[symbol]['trend_seconds'])
             details['signal_checks']=conditions
             details['order_notional']=event['notional']
             details['ranking']=ranking

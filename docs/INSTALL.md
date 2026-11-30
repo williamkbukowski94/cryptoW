@@ -1,14 +1,14 @@
-# Install and update cryptoW 0.12.0
+# Install and update cryptoW 0.13.0
 
 1. Stop the current paper trader and close cryptoW.
-2. Download `cryptow_0.12.0_all.deb` from [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
+2. Download `cryptow_0.13.0_all.deb` from [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
 3. Open it in Ubuntu's package installer/App Center, install and authenticate.
 4. Reopen cryptoW from Applications. Review settings, then Start paper trader.
 
 If the .deb opens in Archive Manager, use Open With to select a package installer.
 This local-file installer does not create a searchable online store listing; see
 [STORE.md](STORE.md). An optional terminal route is
-`sudo apt install ./cryptow_0.12.0_all.deb`. Launch with `cryptoW` as your normal user.
+`sudo apt install ./cryptow_0.13.0_all.deb`. Launch with `cryptoW` as your normal user.
 Python/Tk dependencies come from Ubuntu package sources. Ubuntu CI currently tests
 on 24.04; the package targets Ubuntu 26.04 and uses architecture-independent Python.
 
@@ -95,10 +95,26 @@ OS integration and must use the installed .deb for the authenticated reset.
 ## Bandwidth collector upgrade
 
 Stop the trader and close **all** older cryptoW windows/runners before installing
-0.12.0. The new GUI, runner and export/manual operations share one public-data cache
+0.13.0. The new GUI, runner and export/manual operations share one public-data cache
 across processes. Books/tickers can be reused for up to 10 seconds; the original
 observation time is preserved. The disposable cache lives under ~/.cache/cryptow
 (or the absolute XDG_CACHE_HOME / Snap common cache). This is separate from account
 and archive files. Stop all processes before clearing that cache; a cold start must
 download history again. Reports show successful response-body bytes/downloads and
 cache hits, which are diagnostic totals rather than total Internet traffic.
+
+## Automatic tuning and long holding controls
+
+Enable Automatically tune entry sliders in the evaluation panel, then start the
+runner. This local, opt-in forward comparison changes only trend/recent/efficiency
+entry thresholds. Initial waiting is at least three days or twice your holding
+horizon, with additional sale-count, net-profit, drawdown and paired-day checks.
+Trading itself continues on your applied settings while tuning waits. Turn the
+checkbox off to stop automatic changes. Applied settings persist after disabling.
+Trials and decision reasons are included in the export. New/reset accounts start
+with tuning off. Five-minute observation gaps/manual settings changes restart trials.
+
+Holding duration accepts seconds through 2,419,200 (28 days). Presets include one,
+two and four weeks. Profit, stop and risk exits can still act sooner. A four-week
+holding deadline needs at least eight weeks before the local tuner may promote a
+candidate. The AI prompt exporter remains a separate, manual workflow.

@@ -114,3 +114,35 @@ Tests cover monetary accounting, exit/entry policy, clock/data issues, market mi
 dust, commit races, supervisor recovery, experiment isolation, archive completeness,
 backup checks, export links/ranges, performance gaps and native Tk controls. Ubuntu
 CI validates metadata, builds/installs the Debian package and opens its launcher.
+
+## 0.13 forward tuning and horizon extension
+
+Holding deadlines now allow 1–2,419,200 seconds. Diagnostic input caps at 43,200
+stored bars, while raw history remains retained. Insufficient retrospective samples
+never gate trading. New opt-in local tuning uses subsequent observations, not the
+historical episode screen. It clones the current wallet into a control and up to
+two entry-threshold neighbors; all three use the same live engine (excluding only
+non-gating retrospective diagnostics), quotes, minimums, fees and risk controls.
+
+Each neighbor changes entry_return/min_recent_return by 0.001 fractions and
+min_efficiency by 0.01 within UI bounds. No risk, cost, sizing or exit setting is
+optimized. Mark shadow equity after hypothetical liquidation costs; compare changes
+from a common initial value, including open losses. At promotion require >=3 days
+and >=2 holding horizons; >=10 closed sales for control and candidate; positive
+candidate net change; advantage >=max($0.01, user profit target, 0.1% starting shadow
+equity); no worse observed maximum drawdown; and candidate daily change nonnegative
+and strictly greater than control for all latest three completed observation blocks.
+The daily boundaries use actual first observations after the boundary, not invented
+prices. Select the qualifying advantage leader; otherwise keep applied settings.
+These thresholds are experimental rules, not confidence estimates or proof of edge.
+
+Runner holds the account trade lock; tuner rechecks Pause/Stop and effective settings
+inside BEGIN IMMEDIATE before observation/promotion. Actual account state is untouched
+by shadow fills. A promotion changes only the allowlisted entry keys and journals
+its evidence atomically. Risk halts forbid promotion. Settings fingerprint changes,
+clock rollback, gaps >300 seconds and opt-in toggles restart trials. Persist wallets
+and counters in experiment metadata; record shadow sources separately with market
+references and after-state snapshots for AI export. Actual runner committed marks
+remain distinct. Reset/new experiments inherit neither opt-in nor shadow performance.
+No AI API or extra collector downloads are used. The former absence of any automatic
+parameter changes is superseded only by this explicit local opt-in feature.

@@ -21,6 +21,8 @@ DEFAULTS = {
     'max_drawdown_fraction': '0.10', 'poll_seconds': 10, 'settings_version': 3,
 }
 
+MAX_HOLD_SECONDS = 28*86400
+
 BAR_SECONDS = 300
 LOOKBACK_BARS = 48
 HOUR_BARS = 12
@@ -90,8 +92,8 @@ def validate(c):
         if type(c[key]) is not int or c[key] <= 0:
             raise ValueError(f'{key} must be a positive integer')
     horizon=c.get('profit_horizon_seconds',3600)
-    if type(horizon) is not int or not 1 <= horizon <= 86400:
-        raise ValueError('profit_horizon_seconds must be an integer from 1 to 86400')
+    if type(horizon) is not int or not 1 <= horizon <= MAX_HOLD_SECONDS:
+        raise ValueError('profit_horizon_seconds must be an integer from 1 to 2419200 (28 days)')
     if type(c['evidence_min_samples']) is not int or c['evidence_min_samples']<20:
         raise ValueError('evidence_min_samples must be an integer >=20')
     if D(c['cash_reserve_usd'])<D('.10'):

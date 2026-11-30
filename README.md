@@ -1,11 +1,11 @@
-# cryptoW 0.12.0
+# cryptoW 0.13.0
 
 Native Ubuntu paper-trading research app with public Kraken data and a replaceable
 exchange adapter. **This version simulates trades; it does not access your Kraken
 account or place real orders.** Software checks do not establish a profitable strategy.
 
 Download [the Ubuntu installer](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-Stop the old runner, close the app, install `cryptow_0.12.0_all.deb` through your
+Stop the old runner, close the app, install `cryptow_0.13.0_all.deb` through your
 package installer, then reopen cryptoW. Existing accounts and recorded losses remain.
 A searchable Snap Store listing still requires publisher setup.
 
@@ -74,7 +74,7 @@ history or a UTC date range. It includes evaluations, criteria, costs, settings,
 account states, trades, bars/revisions, valuations, benchmarks and health, including
 archived records. Linked evaluations accompany selected trades across date boundaries.
 Compressed files must be decompressed for text-only AI ingestion. Compact storage
-is not a guarantee of faster AI processing. No automatic tuning is performed.
+is not a guarantee of faster AI processing. Opt-in local forward tuning is described below; AI suggestions are never automatically applied.
 
 See [technical policy](docs/STRATEGY.md), [installation and recovery](docs/INSTALL.md),
 and [release notes](docs/RELEASE_NOTES.md). Test with
@@ -155,3 +155,53 @@ responses, so they are not an ISP bandwidth meter. Actual savings depend on runt
 open windows and markets; no measured percentage reduction is promised. Polling and
 trading conditions remain the same. Preview/export prices can be shared observations
 up to 10 seconds old, with their original timestamps disclosed.
+
+## Automatic entry tuning and weeks-long holding (0.13.0)
+
+Enable **Automatically tune entry sliders** in the evaluation panel, then Start the
+paper trader. This opt-in local feature needs no AI connection or API subscription.
+It compares current settings with two nearby settings in separate forward shadow
+wallets, using the same newly observed markets and execution/risk policy. No past
+candles are replayed to choose a winner. Shadow fills never change your account.
+
+Only trend rise, recent rise and directional efficiency can change, by one UI step
+per successful promotion. Fees/slippage, reserve, buy size/allocation, required
+conditions, stops, loss/drawdown limits, re-entry/cooldown, target and holding-time
+settings remain user-controlled. Both candidates move all three entry thresholds
+one step stricter or looser; this is a small local comparison, not a global optimizer.
+Current values outside those supported ranges produce only a baseline, not silent
+normalization. Turning tuning off preserves current settings and stops comparisons.
+
+A candidate must observe at least three days and twice the chosen holding duration
+(whichever is longer), close at least ten sales in both candidate and control, have
+positive net account change including modeled liquidation costs on open holdings,
+beat control by at least max($0.01, profit target, 0.1% starting shadow equity), show
+no worse drawdown, and beat control with nonnegative net change in each of the latest
+three daily observation blocks. These are conservative experimental rules, not a
+statistical confidence guarantee. A qualifying winner updates the three entry
+sliders automatically, journals reasons/results and starts a fresh forward trial.
+No acceptable winner means no change. Account trading continues independently while
+tuning waits. Account risk halts also block promotions.
+
+Trials persist through restarts. Manual applied-setting changes, clock rollback,
+more than five minutes without valid observations, or toggling tuning restart the
+trial. Pause/Stop prevent tuner updates; a prolonged pause consequently restarts it.
+The GUI shows progress, applied sliders refresh automatically unless you have an
+unsaved preview, and exports preserve status, shadow observations/states, market
+references and automatic setting changes. New/reset experiments start with tuning
+off and do not inherit shadow wallets. This feature uses existing collector data;
+it adds no market downloads. It does increase local processing/log volume.
+
+Maximum holding time now supports **1 second to 28 days (4 weeks)**, with hour/day/
+week presets and a seconds box. The slider shows days/weeks for long values. This is
+a maximum when deadline exits are enabled, not a minimum: profit/stop/risk exits
+can occur earlier and execution can still be blocked. Four-week tuning trials need
+at least eight weeks of subsequent observations; longer holding periods do not
+manufacture evidence from short-term price moves.
+
+Long horizons previously implied enormous repeated historical input loads. Strategy/
+diagnostic input is now capped at 43,200 bars (30 days for minute data); raw stored
+bars/revisions are retained for export. Long-horizon historical episode diagnostics
+may remain insufficient, which never blocks normal trades or the independent forward
+tuner. Frequent trading, automatic tuning and long holding deadlines do not guarantee
+positive returns. Keep paper results separate from any claim about live execution.
