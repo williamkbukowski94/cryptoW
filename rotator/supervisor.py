@@ -18,6 +18,7 @@ def runner_active(path):
 
 
 def supervise(path,config_path=None,worker_command=None):
+    from .network_control import is_offline
     path=Path(path).resolve();db=connect(path);child=None;stopping=False
     def stop(*_args):
         nonlocal stopping
@@ -29,7 +30,7 @@ def supervise(path,config_path=None,worker_command=None):
             except BlockingIOError:return
             # Explicit Stop is persisted; GUI Start clears it before launching supervision.
             failures=0;next_start=0.
-            while not stopping and meta(db,'desired_run',False) and not db.execute('SELECT stop_requested FROM flags WHERE id=1').fetchone()[0]:
+            while not stopping and not is_offline() and meta(db,'desired_run',False) and not db.execute('SELECT stop_requested FROM flags WHERE id=1').fetchone()[0]:
                 if child and child.poll() is not None:
                     child=None;failures+=1;next_start=time.monotonic()+min(300,2**min(failures,8))
                 if child is None and not runner_active(path) and time.monotonic()>=next_start:

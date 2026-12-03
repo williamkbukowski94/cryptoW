@@ -82,19 +82,23 @@ def commit(db, state, events, audit=None):
     with db:
         db.execute('BEGIN IMMEDIATE')
         paused,stop_requested = db.execute('SELECT paused,stop_requested FROM flags WHERE id=1').fetchone()
-        if stop_requested:
+        from .network_control import is_offline
+        offline=is_offline()
+        if offline:
+            events=[dict(kind='skip',reason='Full shutdown / offline mode; no simulated orders committed')]
+        elif stop_requested:
             events=[dict(kind='skip',reason='Stop requested; no simulated orders committed')]
         elif paused:
             events = [dict(kind='skip', reason='Paused; no simulated orders committed')]
         else:
             db.execute('UPDATE state SET value=? WHERE id=1', (json.dumps(state),))
         from .performance import record_valuation
-        if not paused and not stop_requested and state.get('valued_at') is not None:
+        if not paused and not stop_requested and not offline and state.get('valued_at') is not None:
             prices={symbol:market['bid'] for symbol,market in (audit or {}).get('market',{}).items()}
             record_valuation(db,state,state['valued_at'],'commit',prices,{symbol:market['observed_at'] for symbol,market in (audit or {}).get('market',{}).items()})
         if audit is not None:
             from .telemetry import record
-            audit={**audit,'committed':not bool(paused or stop_requested),'after':state if not (paused or stop_requested) else audit.get('before')}
+            audit={**audit,'committed':not bool(paused or stop_requested or offline),'after':state if not (paused or stop_requested or offline) else audit.get('before')}
             evaluation_id=record(db,audit)
             events=[{**event,'evaluation_id':evaluation_id} for event in events]
         events=[{**event,'experiment_id':state.get('experiment_id'),'app_version':__import__('rotator').__version__} for event in events]

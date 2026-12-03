@@ -52,6 +52,11 @@ def prepare():
 
 
 def main():
+    autostart='--autostart' in sys.argv
+    if autostart:
+        sys.argv.remove('--autostart')
+        from .network_control import is_offline
+        if is_offline():return 0
     os.umask(0o077)
     if os.geteuid() == 0:
         raise SystemExit('Open cryptoW from your desktop user account; the GUI does not need root.')

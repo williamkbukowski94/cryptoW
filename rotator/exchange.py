@@ -61,6 +61,8 @@ class Kraken:
         return result
 
     def _download(self,method,params):
+        from .network_control import require_online
+        require_online()
         request=Request(self.base_url+method+'?'+urlencode(params),
                         headers={'User-Agent':'cryptoW-public-collector/0.12'})
         with urlopen(request,timeout=20) as response:

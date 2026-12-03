@@ -1,11 +1,11 @@
-# cryptoW 0.14.0
+# cryptoW 0.15.0
 
 Native Ubuntu paper-trading research app with public Kraken data and a replaceable
 exchange adapter. **This version simulates trades; it does not access your Kraken
 account or place real orders.** Software checks do not establish a profitable strategy.
 
 Download [the Ubuntu installer](https://github.com/williamkbukowski94/cryptoW/releases/latest).
-Stop the old runner, close the app, install `cryptow_0.14.0_all.deb` through your
+Stop the old runner, close the app, install `cryptow_0.15.0_all.deb` through your
 package installer, then reopen cryptoW. Existing accounts and recorded losses remain.
 A searchable Snap Store listing still requires publisher setup.
 
@@ -245,3 +245,35 @@ proposal does nothing, including leaving tuner state alone. The review revalidat
 settings under the account lock before a single transaction; failures roll back the
 import. Prior applied values, reasons, file hash and proposed changes are journaled
 for analysis. JSON format validity is not evidence that a trading proposal will profit.
+
+## Full shutdown / persistent offline mode (0.15.0)
+
+The **Full shutdown / offline** button beside Start/Pause blocks network access,
+stops the trader/supervisor and other registered cryptoW instances in this user
+profile, removes cryptoW's desktop-login startup entry, and closes the process.
+It overrides the Keep running/background preference. Workers get a brief graceful
+stop, then any still-running registered workers are terminated. Pending exports
+may be incomplete; account transactions and preserved history remain intact.
+
+Reopening cryptoW shows **Go online** and stays offline. Opening the window,
+pressing Start/Evaluate or restarting the computer cannot clear the offline latch.
+No market worker or automatic evaluation starts while offline. CLI runners and
+supervisors also refuse network operation. Explicitly press **Go online** to allow
+market downloads again; the trader stays stopped until you press Start. Login
+startup stays off until you opt in again. Pause/normal Stop/normal window close
+retain their existing meanings; use this new button for a complete shutdown.
+
+The latch is stored separately from accounts and cache in
+`~/.config/cryptow/network-state.json` (XDG/Snap profile overrides apply). It survives
+account switches, paper resets and cache clearing. Unreadable/corrupt state blocks
+network access. Requests are blocked at both collector and network transport; order
+commit rechecks offline mode. Process registration uses PID plus Linux process
+start identity to avoid terminating reused or unrelated process IDs. No other apps
+or system networking are affected; this is an app shutdown, not an OS firewall.
+
+**Stop and close all older cryptoW versions before upgrading.** Versions before
+0.15.0 do not implement this gate/registration and must not be left running. Custom
+external launchers/service managers or copies using a different XDG/Snap profile
+are outside this profile's shutdown control. The standard installed app and its
+background workers all participate. Offline views keep recorded history available;
+held-coin valuations require fresh prices and may be unavailable while offline.

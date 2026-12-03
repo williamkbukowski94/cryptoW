@@ -54,6 +54,10 @@ def main():
         print(json.dumps(dict(source='SYNTHETIC DEMO — no network or saved changes', events=events, portfolio=state), indent=2))
         return
     args.db = args.db.resolve()
+    from .network_control import is_offline,register_process
+    if args.command in ('run','scan','supervise') and is_offline():
+        raise RuntimeError('cryptoW is OFFLINE; open the GUI and press Go online first')
+    if args.command in ('gui','run','scan','supervise'):register_process(args.command,args.db)
     db = connect(args.db)
     try:
         if args.command=='supervise':
@@ -103,7 +107,7 @@ def main():
             with db:record(db,dict(time=time.time(),source='runner',status='session_start',session_id=session_id,app_version=__version__,settings=config))
             failures=0
             while not stopping:
-                if db.execute('SELECT stop_requested FROM flags WHERE id=1').fetchone()[0]:break
+                if is_offline() or db.execute('SELECT stop_requested FROM flags WHERE id=1').fetchone()[0]:break
                 started = time.monotonic()
                 try:
                     free=ensure_space(args.db)
@@ -159,7 +163,7 @@ def main():
                 # Space completed decisions, not request starts; fetch latency varies.
                 finished = time.monotonic()
                 while not stopping and time.monotonic() - finished < max(config['poll_seconds'],min(300,2**min(failures,8)) if failures else 0):
-                    if db.execute('SELECT stop_requested FROM flags WHERE id=1').fetchone()[0]:
+                    if is_offline() or db.execute('SELECT stop_requested FROM flags WHERE id=1').fetchone()[0]:
                         stopping=True
                         break
                     time.sleep(0.5)

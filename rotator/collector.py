@@ -24,12 +24,15 @@ class Collector:
     def __init__(self,path=None):self.path=Path(path) if path is not None else cache_path()
 
     def get(self,method,params,fetch):
+        from .network_control import require_online
+        require_online()
         params=dict(params)
         if method=='OHLC':params.pop('since',None) # one rolling history per market/interval
         key=json.dumps([method,params],sort_keys=True,separators=(',',':'))
         self.path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
         with open(str(self.path)+'.lock','a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
+            require_online()
             db=sqlite3.connect(self.path,timeout=30)
             try:
                 db.execute('CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY,stamp REAL,payload TEXT,full_stamp REAL)')
@@ -56,6 +59,7 @@ class Collector:
                 last=db.execute('SELECT stamp FROM pacing WHERE id=1').fetchone()
                 if last and 0<=now-last[0]<1.1:time.sleep(1.1-(now-last[0]))
                 with db:db.execute('INSERT OR REPLACE INTO pacing VALUES (1,?)',(time.time(),))
+                require_online()
                 try:payload,size=fetch(method,request)
                 except Exception as exc:
                     with db:db.execute('INSERT OR REPLACE INTO errors VALUES (?,?,?)',(key,time.time(),str(exc)))

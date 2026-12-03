@@ -1,14 +1,14 @@
-# Install and update cryptoW 0.14.0
+# Install and update cryptoW 0.15.0
 
 1. Stop the current paper trader and close cryptoW.
-2. Download `cryptow_0.14.0_all.deb` from [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
+2. Download `cryptow_0.15.0_all.deb` from [Releases](https://github.com/williamkbukowski94/cryptoW/releases/latest).
 3. Open it in Ubuntu's package installer/App Center, install and authenticate.
 4. Reopen cryptoW from Applications. Review settings, then Start paper trader.
 
 If the .deb opens in Archive Manager, use Open With to select a package installer.
 This local-file installer does not create a searchable online store listing; see
 [STORE.md](STORE.md). An optional terminal route is
-`sudo apt install ./cryptow_0.14.0_all.deb`. Launch with `cryptoW` as your normal user.
+`sudo apt install ./cryptow_0.15.0_all.deb`. Launch with `cryptoW` as your normal user.
 Python/Tk dependencies come from Ubuntu package sources. Ubuntu CI currently tests
 on 24.04; the package targets Ubuntu 26.04 and uses architecture-independent Python.
 
@@ -95,7 +95,7 @@ OS integration and must use the installed .deb for the authenticated reset.
 ## Bandwidth collector upgrade
 
 Stop the trader and close **all** older cryptoW windows/runners before installing
-0.14.0. The new GUI, runner and export/manual operations share one public-data cache
+0.15.0. The new GUI, runner and export/manual operations share one public-data cache
 across processes. Books/tickers can be reused for up to 10 seconds; the original
 observation time is preserved. The disposable cache lives under ~/.cache/cryptow
 (or the absolute XDG_CACHE_HOME / Snap common cache). This is separate from account
@@ -136,3 +136,21 @@ the import is rejected—export again. No upload, model connection or automatic 
 is performed. Existing holdings, account history, pause/run state and risk halts
 remain. Costs or risk-setting changes in a proposal require your review like all
 other settings. Files are capped at 256 KiB and contain data only.
+
+## Complete shutdown and offline reopen
+
+Full shutdown / offline beside the trading controls persists a network block, stops
+all registered current-version cryptoW instances in the same user profile, removes
+login startup and closes the app even with background mode enabled. Reopen manually
+and press Go online before any downloads can resume. Trading requires Start again.
+A login/autostart invocation exits immediately when offline; ordinary opening shows
+the offline dashboard. Accounts/history remain preserved; interrupted export files
+may be incomplete. Stop/Pause alone do not provide this global offline behavior.
+
+Close **all old-version runners/windows** before this upgrade. Copies older than
+0.15.0, different XDG/Snap profiles and custom external service managers do not
+participate in the current profile's process registry. App offline state lives in
+~/.config/cryptow/network-state.json (profile overrides apply), independently of
+market cache/account resets. Do not delete this file to clear cache. Corrupt or
+unreadable state fails closed. This button does not disable other applications'
+Internet access. Re-enable login startup separately if desired after going online.

@@ -12,6 +12,7 @@ from .reporting import build_report
 from .operations import fetch_snapshots, manual_order, trade_lock
 from .storage import effective_config, save_thresholds
 from .dashboard import money, quantity
+from .network_control import is_offline
 
 PANEL='#121d2b'
 TEXT='#e7edf5'
@@ -278,6 +279,8 @@ class Controls:
             self.settings_status.config(text=str(exc),fg=RED)
 
     def evaluate_now(self):
+        if is_offline():
+            self.summary.config(text='OFFLINE — press Go online before fetching market data.',fg=MUTED);return
         if self.evaluation_busy:
             return
         self.last_request=time.time()
@@ -293,6 +296,8 @@ class Controls:
         threading.Thread(target=work,daemon=True).start()
 
     def manual(self,execute,full=False):
+        if is_offline():
+            self.manual_status.config(text='OFFLINE — press Go online before manual orders or previews.',fg=RED);return
         if self.manual_busy:
             return
         self.manual_busy=True
@@ -363,7 +368,7 @@ class Controls:
                 self.slider_labels[key].config(text=slider_text(key,value))
             self.time_exit.set(self.owner.config['time_exit_enabled'])
             self.initializing=False
-        if time.time()-self.last_request>=10 and not self.evaluation_busy:
+        if not is_offline() and time.time()-self.last_request>=10 and not self.evaluation_busy:
             self.evaluate_now()
         if self.snapshots is None:
             return
@@ -446,6 +451,8 @@ class Controls:
         open_import(self)
 
     def export_report(self,ai=False):
+        if ai and is_offline():
+            self.manual_status.config(text='OFFLINE — AI market export requires Go online.',fg=RED);return
         if self.export_busy:return
         if not self.snapshots and not ai:
             self.manual_status.config(text='Evaluate first for prices. Recorded history is retained.',fg=RED);self.evaluate_now();return

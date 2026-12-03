@@ -1,20 +1,19 @@
-# cryptoW 0.14.0
+# cryptoW 0.15.0
 
-Complete the external-AI slider workflow. Export AI slider-tuning prompt now includes
-an exact JSON response template, current experiment/settings identifiers, UI units,
-values, ranges/steps and instructions for a downloadable settings file with reasons,
-evidence limitations and a forward paper-test plan. Existing report/market data and
-complete log export remain included.
+Add Full shutdown / offline beside the trading controls. Persistently block market
+network access, stop registered GUI/trader/supervisor instances in this user profile,
+remove login startup and close the app, overriding background mode. Allow graceful
+worker exit briefly, then terminate remaining registered workers. Verify PID/start
+identity before signaling; do not touch unrelated applications.
 
-Add Import slider settings (.json): choose a local file, review a scrollable table
-of current/proposed values and explanations, then Apply or Cancel. Validate exact
-format, keys, account/settings snapshot, finite numeric types, units, bounds/steps
-and cross-setting constraints. Never silently round values or execute file content.
-Apply atomically under the account lock, journal changes and disable local tuning
-until re-enabled. No-change proposals leave settings/tuner alone.
+Reopening stays offline until Go online is explicitly pressed. Do not start market
+workers/evaluation polling while offline; reject runner/supervisor restart and
+network calls at collector/transport. Recheck offline state at order commit so an
+in-flight evaluation cannot trade after shutdown. Go online enables market data;
+Start is still required for trading. Offline state survives account resets/cache
+clearing. Unreadable offline state fails closed. No account/history reset is added.
 
-No upload or AI API connection is added. Holdings, cash, history, pause/run state
-and risk halts are preserved. The file must match an export from this version; old
-handwritten/previous-format responses require a fresh export. Stop the old runner
-and close cryptoW before installing. Still paper trading only; AI proposals are
-unverified experiments, not assured profitable settings.
+Stop and close ALL old cryptoW instances before installing: older versions do not
+participate in this profile's gate/registry. Other profiles/custom external services
+are not controlled. Pending exports may be incomplete after full shutdown; account
+transactions remain protected. Still paper trading only.

@@ -18,6 +18,7 @@ from .derivatives import derivatives, candles
 from .candle_chart import DerivativeChart
 from .control_panel import Controls
 from .storage import effective_config,load
+from .network_control import is_offline
 from .performance import meta,set_meta,record_valuation,series,period_results
 from .account_charts import MiniChart,PerformanceChart
 from .dashboard import money, price, quantity, timestamp, visible_series, portfolio_view
@@ -40,7 +41,7 @@ def market_worker(symbols, messages, stop):
     pending_history = deque(symbols)
     history_bucket = int(time.time()//300)
     backoff = 2
-    while not stop.is_set():
+    while not stop.is_set() and not is_offline():
         started=time.monotonic()
         try:
             if markets is None:
@@ -154,6 +155,10 @@ class Dashboard:
         self.quotes = {}
         self.child = None
         self.reset_busy=False
+        self.shutting_down=False
+        self.shutdown_failed=False
+        self.hard_shutdown=False
+        self.network_was_online=not is_offline()
         self.last_error = ''
         self.last_feed = None
         self.refresh_token=None
@@ -162,9 +167,12 @@ class Dashboard:
         self.restart_after=0
         self.restart_attempts=0
         self.background=tk.BooleanVar(value=meta(db,'background_runner',False))
-        self.requested_runner=meta(db,'desired_run',False)
+        self.requested_runner=meta(db,'desired_run',False) if self.network_was_online else False
+        if not self.network_was_online:
+            with db:set_meta(db,'desired_run',False)
         import os
-        self.login_path=Path(os.environ.get('XDG_CONFIG_HOME',str(Path.home()/'.config')))/'autostart'/'cryptow.desktop'
+        from .desktop import user_paths
+        self.login_path=user_paths()[0].parent/'autostart'/'cryptow.desktop'
         self.autostart=tk.BooleanVar(value=self.login_path.exists())
         root.title('cryptoW · Kraken Paper Trading')
         root.geometry('1480x1040')
@@ -190,8 +198,8 @@ class Dashboard:
         root.bind('<Button-5>',wheel)
         self.build()
         root.protocol('WM_DELETE_WINDOW',self.close)
-        self.worker = threading.Thread(target=market_worker,args=(config['symbols'],self.messages,self.stop),daemon=True)
-        self.worker.start()
+        self.worker=None
+        if self.network_was_online:self.start_market_worker()
         self.refresh()
 
     def styles(self):
@@ -229,6 +237,8 @@ class Dashboard:
         self.subtitle.pack(anchor='w',pady=(5,0))
         self.pause_button = self.button(header,'Pause trading',self.toggle_pause)
         self.pause_button.pack(side='right',padx=(10,0))
+        self.network_button=self.button(header,'Go online' if is_offline() else 'Full shutdown / offline',self.toggle_network)
+        self.network_button.pack(side='right',padx=8)
         self.start_button = self.button(header,'Start paper trader',self.start_runner,True)
         self.start_button.pack(side='right')
         self.button(header,'Stop runner',self.stop_runner).pack(side='right',padx=8)
@@ -375,6 +385,8 @@ class Dashboard:
             return False
 
     def start_runner(self):
+        if is_offline() or self.shutting_down:
+            messagebox.showinfo('Offline','Press Go online before starting the trader.',parent=self.root);return
         self.requested_runner=True
         with self.db:set_meta(self.db,'desired_run',True)
         if self.runner_active() and not self.background.get():
@@ -435,12 +447,12 @@ class Dashboard:
         self.pause_button.config(text='Resume trading' if paused else 'Pause trading')
         active = self.runner_active()
         if active:self.restart_attempts=0
-        elif self.background.get() and self.requested_runner and not (self.child and self.child.poll() is None) and time.monotonic()>=self.restart_after:
+        elif not is_offline() and not self.shutting_down and self.background.get() and self.requested_runner and not (self.child and self.child.poll() is None) and time.monotonic()>=self.restart_after:
             self.restart_attempts+=1
             self.restart_after=time.monotonic()+min(300,5*2**min(self.restart_attempts,6))
             self.start_runner()
             active=self.runner_active()
-        self.start_button.config(text='Paper trader running' if active else 'Start paper trader',state='disabled' if active else 'normal')
+        self.start_button.config(text='Paper trader running' if active else 'Start paper trader',state='disabled' if active or is_offline() or self.shutting_down else 'normal')
         halted = state.get('halted') or state.get('daily_halted')
         status = 'LOSS LIMIT — new orders halted' if halted else ('PAUSED' if paused else ('Paper trader running' if active else 'Paper trader stopped'))
         if active and self.db.execute('SELECT stop_requested FROM flags WHERE id=1').fetchone()[0]:status='STOP REQUESTED — waiting for runner to finish'
@@ -461,6 +473,7 @@ class Dashboard:
         from . import __version__
         self.root.title(f"cryptoW {__version__} · {experiment.get('name','Paper account')} · {experiment.get('id','')[:8]}")
         self.subtitle.config(text=f"{experiment.get('name','Paper account')} · {experiment.get('id','')[:8]} · PAPER v{__version__}")
+        if is_offline():status='OFFLINE — network disabled; press Go online to enable it.'
         self.runner_status.config(text=status,fg=RED if halted or not active else MUTED)
         self.controls.refresh(state,paused,active)
         records = self.db.execute("SELECT id,time,value FROM events WHERE json_extract(value,'$.kind')='paper_fill' ORDER BY id DESC LIMIT 200").fetchall()
@@ -492,11 +505,20 @@ class Dashboard:
     def refresh(self):
         try:
             now = time.time()
+            if is_offline() and self.network_was_online and not self.shutting_down:
+                self.stop.set();self.hard_shutdown=True;self.root.destroy();return
             while True:
                 try:
                     kind,value = self.messages.get_nowait()
                 except queue.Empty:
                     break
+                if kind=='shutdown_ready':
+                    self.hard_shutdown=True;self.root.destroy();return
+                if kind=='shutdown_error':
+                    self.shutting_down=False;self.shutdown_failed=True;self.network_was_online=False
+                    self.network_button.config(state='normal',text='Retry full shutdown')
+                    messagebox.showerror('Shutdown incomplete',value+' Network access remains disabled.',parent=self.root);continue
+                if self.shutting_down:continue
                 if kind == 'history':
                     symbol,points = value
                     self.history[symbol] = points
@@ -529,7 +551,9 @@ class Dashboard:
             for symbol,chart in self.charts.items():
                 chart.render(self.history[symbol],self.ticks[symbol],self.quotes.get(symbol),now)
             latest = max((v['observed_at'] for v in self.quotes.values()),default=0)
-            if self.last_error:
+            if is_offline():
+                status='OFFLINE — no market downloads. Press Go online when ready.'
+            elif self.last_error:
                 status = 'Market connection issue — retrying: '+self.last_error[:100]
             elif latest:
                 age = max(0,int(now-latest))
@@ -583,12 +607,15 @@ class Dashboard:
         if self.background.get() and self.requested_runner:self.start_runner()
 
     def login_changed(self):
+        if self.autostart.get() and is_offline():
+            self.autostart.set(False)
+            messagebox.showinfo('Offline','Go online before enabling login startup.',parent=self.root);return
         if self.autostart.get():
             if not Path('/usr/bin/cryptoW').is_file():
                 self.autostart.set(False)
                 messagebox.showinfo('Installed launcher required','Install the .deb before enabling desktop login startup.',parent=self.root);return
             self.login_path.parent.mkdir(parents=True,exist_ok=True)
-            self.login_path.write_text('[Desktop Entry]\nType=Application\nName=cryptoW\nExec=/usr/bin/cryptoW\nTerminal=false\nX-GNOME-Autostart-enabled=true\n')
+            self.login_path.write_text('[Desktop Entry]\nType=Application\nName=cryptoW\nExec=/usr/bin/cryptoW --autostart\nTerminal=false\nX-GNOME-Autostart-enabled=true\n')
         elif self.login_path.exists():self.login_path.unlink()
 
     def stop_runner(self):
@@ -597,6 +624,39 @@ class Dashboard:
             set_meta(self.db,'desired_run',False)
             self.db.execute('UPDATE flags SET stop_requested=1 WHERE id=1')
         if self.child and self.child.poll() is None:self.child.terminate()
+
+    def start_market_worker(self):
+        if self.worker is not None and self.worker.is_alive():return
+        self.stop.clear()
+        self.worker=threading.Thread(target=market_worker,args=(self.config['symbols'],self.messages,self.stop),daemon=True)
+        self.worker.start()
+
+    def toggle_network(self):
+        from .network_control import begin_shutdown,complete_shutdown,go_online
+        if self.shutting_down:return
+        if is_offline() and not self.shutdown_failed:
+            try:go_online()
+            except Exception as exc:
+                messagebox.showerror('Cannot enable network',str(exc),parent=self.root);return
+            self.network_was_online=True;self.requested_runner=False
+            with self.db:
+                set_meta(self.db,'desired_run',False)
+                self.db.execute('UPDATE flags SET stop_requested=0 WHERE id=1')
+            self.network_button.config(text='Full shutdown / offline')
+            self.start_market_worker();self.controls.evaluate_now()
+            return
+        try:handle=begin_shutdown()
+        except Exception as exc:
+            messagebox.showerror('Cannot save offline mode',str(exc),parent=self.root);return
+        self.shutting_down=True;self.requested_runner=False;self.stop.set()
+        self.network_button.config(state='disabled',text='Shutting down…')
+        self.runner_status.config(text='Network blocked. Stopping all cryptoW workers and closing…',fg=RED)
+        def work():
+            try:
+                complete_shutdown(handle,self.db_path)
+                self.messages.put(('shutdown_ready',None))
+            except Exception as exc:self.messages.put(('shutdown_error',str(exc)))
+        threading.Thread(target=work,daemon=True).start()
 
     def reset_account(self):
         from .reset_ui import open_reset
@@ -607,6 +667,7 @@ class Dashboard:
         open_manager(self)
 
     def close(self):
+        if self.shutting_down:return # wait for registered workers to exit before ending coordinator
         if getattr(self.controls,'import_busy',False):
             messagebox.showinfo('Settings review open','Apply or cancel the imported settings review before closing.',parent=self.root);return
         if self.reset_busy:
@@ -626,5 +687,11 @@ class Dashboard:
 
 def launch(db,db_path,config,config_path=None):
     root = tk.Tk()
-    Dashboard(root,db,db_path,config,config_path)
+    app=Dashboard(root,db,db_path,config,config_path)
     root.mainloop()
+    if app.hard_shutdown:
+        # SQLite state is transactional. Terminate remaining daemon sockets/threads,
+        # including pending export/preview downloads, instead of leaving them alive.
+        import os
+        from .network_control import unregister_current
+        db.close();unregister_current();os._exit(0)

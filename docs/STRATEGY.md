@@ -167,3 +167,29 @@ pause/run flags are modified. Replacing unsaved slider previews and disabling th
 local tuner are disclosed before Apply. No-change proposals write nothing. Imported
 text is untrusted data, never evaluated or used as commands. AI output remains a
 user-reviewed paper experiment; the app does not claim to validate profitability.
+
+## 0.15 full shutdown and offline control
+
+Use a user-profile network-state.json offline latch independent of wallet/cache.
+Atomic latch writes precede shutdown work; a separate lock prevents concurrent
+re-enabling before shutdown completes. Missing state permits initial normal use;
+unreadable/invalid state fails closed. Check before collector cache hits, after
+acquiring collector lock, immediately before transport, and inside order commit.
+No offline cache read may authorize a simulated fill. Already-started sockets are
+closed by process termination when full shutdown completes.
+
+Register current-version gui/run/scan/supervise processes with PID/start-time/UID
+identity and database path. On full shutdown persist Stop/desired_run false for
+registered accounts, remove login startup, send SIGTERM to identity-matched other
+processes, wait briefly then SIGKILL survivors and verify exit. Never signal a reused
+PID or an unregistered program. The GUI coordinator stays alive until complete;
+then close its SQLite handle and exit the process to terminate any daemon network
+threads. Incomplete exports are possible, while SQLite account transactions remain
+atomic. Existing registry records from unclean exits are pruned by identity checks.
+
+Reopened GUI stays offline with no market worker/auto evaluation/restart. Explicit
+Go online unlocks data only, not automatic trading. Login startup requires an online
+opt-in and uses --autostart, which exits without opening GUI when offline. Older
+versions and separate profiles/custom service managers are outside this registry;
+all old versions must be closed at upgrade. This is app-level gating, not a firewall
+or a mechanism for denying Internet to unrelated applications.
